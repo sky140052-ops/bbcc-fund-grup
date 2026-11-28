@@ -29,7 +29,17 @@ interface LoanForRepay {
   disbursed_amount: number;
   interest: number;
   total_payable: number;
+  remaining_balance?: number;
   months: number;
+  plan_type?: "onetime" | "installment";
+  is_grace_period?: boolean;
+  monthly_emi?: number;
+  installment_months?: number;
+  installments_paid?: number;
+  installments_remaining?: number;
+  next_emi_amount?: number;
+  foreclosure_amount?: number;
+  foreclosure_interest_saved?: number;
   repayment_status: string;
   repayment_screenshot?: string;
   repayment_note?: string;
@@ -89,6 +99,7 @@ export default function PublicPayPage() {
 
   // Tab 2: Loan Repay state
   const [selectedLoanId, setSelectedLoanId] = useState("");
+  const [loanRepayMode, setLoanRepayMode] = useState<"emi" | "foreclosure">("emi");
   const [repayMsg, setRepayMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const [initiatingPhonePe, setInitiatingPhonePe] = useState(false);
@@ -730,23 +741,143 @@ export default function PublicPayPage() {
                     {/* Loan Breakdown Card */}
                     <div className="bg-slate-950 rounded-xl p-4 border border-slate-800 space-y-3">
                       <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
-                        <span className="text-xs font-bold text-slate-300">सदस्य का नाम</span>
-                        <span className="text-sm font-bold text-white">{selectedLoanObj.member_name}</span>
+                        <div>
+                          <span className="text-xs font-bold text-slate-300 block">सदस्य का नाम</span>
+                          <span className="text-sm font-bold text-white">{selectedLoanObj.member_name}</span>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                          {selectedLoanObj.plan_type === "installment"
+                            ? `मासिक किश्त (${selectedLoanObj.installment_months || 6} माह • 2% p.m.)`
+                            : "एकमुश्त वापसी (1 माह में 0% ब्याज)"}
+                        </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-xs">
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                         <div className="p-2.5 bg-slate-900 rounded-lg">
                           <span className="text-slate-400 block text-[10px]">मूलधन (Principal)</span>
                           <span className="font-bold text-white text-sm">₹{selectedLoanObj.requested_amount}</span>
                         </div>
                         <div className="p-2.5 bg-slate-900 rounded-lg">
-                          <span className="text-slate-400 block text-[10px]">संचित ब्याज (1% p.m.)</span>
+                          <span className="text-slate-400 block text-[10px]">ब्याज (Interest)</span>
                           <span className="font-bold text-amber-400 text-sm">₹{selectedLoanObj.interest}</span>
                         </div>
+                        <div className="p-2.5 bg-slate-900 rounded-lg col-span-2 sm:col-span-1">
+                          <span className="text-slate-400 block text-[10px]">शेष बकाया (Balance)</span>
+                          <span className="font-bold text-emerald-400 text-sm">
+                            ₹{selectedLoanObj.remaining_balance ?? selectedLoanObj.total_payable}
+                          </span>
+                        </div>
                       </div>
+
+                      {/* Installment Plan Progress */}
+                      {selectedLoanObj.plan_type === "installment" && (
+                        <div className="p-3 bg-blue-950/40 border border-blue-800/40 rounded-xl text-xs space-y-1.5">
+                          <div className="flex justify-between font-semibold text-slate-300 text-[11px]">
+                            <span>किश्त प्रगति: {selectedLoanObj.installments_paid || 0} / {selectedLoanObj.installment_months || 6} माह जमा</span>
+                            <span className="text-blue-300">{selectedLoanObj.installments_remaining || 0} किश्त शेष</span>
+                          </div>
+                          <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                            <div
+                              className="bg-blue-500 h-full rounded-full transition-all duration-300"
+                              style={{
+                                width: `${Math.min(100, Math.round(((selectedLoanObj.installments_paid || 0) / (selectedLoanObj.installment_months || 6)) * 100))}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* One-time Plan Grace Period Notice */}
+                      {selectedLoanObj.plan_type !== "installment" && (
+                        <div className={`p-3 rounded-xl text-xs font-medium border ${
+                          selectedLoanObj.is_grace_period
+                            ? "bg-emerald-950/40 border-emerald-800/60 text-emerald-300"
+                            : "bg-slate-900 border-slate-800 text-slate-300"
+                        }`}>
+                          {selectedLoanObj.is_grace_period ? (
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                              <span>🎉 <b>0% ब्याज छूट लागू:</b> 1 माह (30 दिन) के भीतर पूरा भुगतान करने पर ₹0 ब्याज लगेगा!</span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <Clock className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                              <span>1 माह की अवधि पूर्ण होने पर 1% प्रति माह ब्याज लागू है।</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Repayment Option Selection for Installment Loans */}
+                      {selectedLoanObj.plan_type === "installment" && (
+                        <div className="pt-2 border-t border-slate-800/80 space-y-2.5">
+                          <label className="text-[11px] font-bold text-slate-300 block uppercase tracking-wider">
+                            भुगतान का प्रकार चुनें:
+                          </label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {/* Option 1: Monthly EMI */}
+                            <button
+                              type="button"
+                              onClick={() => setLoanRepayMode("emi")}
+                              className={`p-3 rounded-xl border text-left transition flex flex-col justify-between ${
+                                loanRepayMode === "emi"
+                                  ? "bg-blue-600/20 border-blue-500 text-white shadow-md shadow-blue-500/20"
+                                  : "bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-700"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-xs text-white">मासिक किश्त (EMI)</span>
+                                {loanRepayMode === "emi" && <CheckCircle2 className="w-4 h-4 text-blue-400" />}
+                              </div>
+                              <span className="text-lg font-black text-blue-400 mt-1">
+                                ₹{selectedLoanObj.next_emi_amount || selectedLoanObj.monthly_emi || 0}
+                              </span>
+                              <span className="text-[10px] text-slate-400">नियमित इस महीने की किश्त</span>
+                            </button>
+
+                            {/* Option 2: Foreclosure */}
+                            <button
+                              type="button"
+                              onClick={() => setLoanRepayMode("foreclosure")}
+                              className={`p-3 rounded-xl border text-left transition flex flex-col justify-between ${
+                                loanRepayMode === "foreclosure"
+                                  ? "bg-emerald-600/20 border-emerald-500 text-white shadow-md shadow-emerald-500/20"
+                                  : "bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-700"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-xs text-white">पूरा लोन समय से पूर्व बंद (Foreclosure)</span>
+                                {loanRepayMode === "foreclosure" && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                              </div>
+                              <span className="text-lg font-black text-emerald-400 mt-1">
+                                ₹{selectedLoanObj.foreclosure_amount || selectedLoanObj.remaining_balance || selectedLoanObj.total_payable}
+                              </span>
+                              <span className="text-[10px] text-emerald-300 font-semibold">
+                                {selectedLoanObj.foreclosure_interest_saved && selectedLoanObj.foreclosure_interest_saved > 0
+                                  ? `⚡ ₹${selectedLoanObj.foreclosure_interest_saved} का ब्याज माफ!`
+                                  : "केवल अभी तक का ब्याज देय"}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
-                        <span className="text-xs font-bold text-slate-300">कुल देय राशि (Total Payable)</span>
-                        <span className="text-lg font-black text-emerald-400">
-                          ₹{selectedLoanObj.total_payable}
+                        <span className="text-xs font-bold text-slate-300">
+                          {selectedLoanObj.plan_type === "installment"
+                            ? loanRepayMode === "foreclosure"
+                              ? "समय पूर्व क्लोजर राशि"
+                              : "वर्तमान देय किश्त राशि"
+                            : "कुल देय राशि"}
+                        </span>
+                        <span className="text-xl font-black text-emerald-400">
+                          ₹{
+                            selectedLoanObj.plan_type === "installment"
+                              ? loanRepayMode === "foreclosure"
+                                ? (selectedLoanObj.foreclosure_amount || selectedLoanObj.remaining_balance || selectedLoanObj.total_payable)
+                                : (selectedLoanObj.next_emi_amount || selectedLoanObj.monthly_emi || selectedLoanObj.remaining_balance || selectedLoanObj.total_payable)
+                              : (selectedLoanObj.remaining_balance || selectedLoanObj.total_payable)
+                          }
                         </span>
                       </div>
                     </div>
@@ -755,65 +886,73 @@ export default function PublicPayPage() {
                         If PhonePe is active -> Render PhonePe 1-Click Pay for loan repayment (Razorpay hidden).
                         If PhonePe is NOT active -> Render Razorpay 1-Click Pay for loan repayment (PhonePe hidden).
                     */}
-                    {isPhonePeActive ? (
-                      /* PhonePe 1-Click Loan Repayment */
-                      <div className="p-5 rounded-2xl bg-gradient-to-b from-purple-950/80 via-slate-900 to-indigo-950/80 border border-purple-500/50 text-center space-y-3 shadow-xl shadow-purple-950/40">
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/20 text-purple-200 text-xs font-bold border border-purple-500/30">
-                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          <span>PhonePe 1-क्लिक लोन चुकता (Zero Screenshot • स्वतः क्लोज्ड)</span>
+                    {(() => {
+                      const amountToPay = selectedLoanObj.plan_type === "installment"
+                        ? (loanRepayMode === "foreclosure"
+                            ? (selectedLoanObj.foreclosure_amount || selectedLoanObj.remaining_balance || selectedLoanObj.total_payable)
+                            : (selectedLoanObj.next_emi_amount || selectedLoanObj.monthly_emi || selectedLoanObj.remaining_balance || selectedLoanObj.total_payable))
+                        : (selectedLoanObj.remaining_balance || selectedLoanObj.total_payable);
+
+                      return isPhonePeActive ? (
+                        /* PhonePe 1-Click Loan Repayment */
+                        <div className="p-5 rounded-2xl bg-gradient-to-b from-purple-950/80 via-slate-900 to-indigo-950/80 border border-purple-500/50 text-center space-y-3 shadow-xl shadow-purple-950/40">
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/20 text-purple-200 text-xs font-bold border border-purple-500/30">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                            <span>PhonePe 1-क्लिक भुगतान (Zero Screenshot • स्वतः कन्फर्म)</span>
+                          </div>
+                          <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
+                            सीधे PhonePe से ₹{amountToPay} का भुगतान करें। लोन खाता स्वतः तुरंत अपडेट हो जाएगा।
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handlePhonePePay("loan_repay", selectedLoanObj.loan_id, amountToPay)}
+                            disabled={initiatingPhonePe}
+                            className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-sm shadow-lg shadow-purple-600/30 transition active:scale-95 flex items-center justify-center gap-2.5 disabled:opacity-50"
+                          >
+                            {initiatingPhonePe ? (
+                              <>
+                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                <span>PhonePe पेमेंट विंडो खुल रही है...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-4 h-4 text-amber-300" />
+                                <span>⚡ PhonePe से ₹{amountToPay} पे करें (ऑटो कन्फर्म)</span>
+                              </>
+                            )}
+                          </button>
                         </div>
-                        <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
-                          सीधे PhonePe से ₹{selectedLoanObj.total_payable} का भुगतान करें। लोन खाता स्वतः तुरंत चुकता (Closed) हो जाएगा।
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => handlePhonePePay("loan_repay", selectedLoanObj.loan_id, selectedLoanObj.total_payable)}
-                          disabled={initiatingPhonePe}
-                          className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-sm shadow-lg shadow-purple-600/30 transition active:scale-95 flex items-center justify-center gap-2.5 disabled:opacity-50"
-                        >
-                          {initiatingPhonePe ? (
-                            <>
-                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                              <span>PhonePe पेमेंट विंडो खुल रही है...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Sparkles className="w-4 h-4 text-amber-300" />
-                              <span>⚡ PhonePe से ₹{selectedLoanObj.total_payable} लोन चुकता करें (ऑटो कन्फर्म)</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    ) : (
-                      /* Razorpay 1-Click Loan Repayment */
-                      <div className="p-5 rounded-2xl bg-gradient-to-b from-blue-950/80 via-slate-900 to-indigo-950/80 border border-blue-500/50 text-center space-y-3 shadow-xl shadow-blue-950/40">
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/20 text-blue-200 text-xs font-bold border border-blue-500/30">
-                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Razorpay 1-क्लिक लोन चुकता (Zero Screenshot • स्वतः क्लोज्ड)</span>
+                      ) : (
+                        /* Razorpay 1-Click Loan Repayment */
+                        <div className="p-5 rounded-2xl bg-gradient-to-b from-blue-950/80 via-slate-900 to-indigo-950/80 border border-blue-500/50 text-center space-y-3 shadow-xl shadow-blue-950/40">
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/20 text-blue-200 text-xs font-bold border border-blue-500/30">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                            <span>Razorpay 1-क्लिक भुगतान (Zero Screenshot • स्वतः कन्फर्म)</span>
+                          </div>
+                          <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
+                            सीधे Razorpay से ₹{amountToPay} का भुगतान करें। लोन खाता स्वतः तुरंत अपडेट हो जाएगा।
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleRazorpayPay("loan_repay", selectedLoanObj.loan_id, amountToPay)}
+                            disabled={initiatingRazorpay}
+                            className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-sm shadow-lg shadow-blue-600/30 transition active:scale-95 flex items-center justify-center gap-2.5 disabled:opacity-50"
+                          >
+                            {initiatingRazorpay ? (
+                              <>
+                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                <span>Razorpay विंडो खुल रही है...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-4 h-4 text-amber-300" />
+                                <span>⚡ Razorpay से ₹{amountToPay} पे करें (ऑटो कन्फर्म)</span>
+                              </>
+                            )}
+                          </button>
                         </div>
-                        <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
-                          सीधे Razorpay से ₹{selectedLoanObj.total_payable} का भुगतान करें। लोन खाता स्वतः तुरंत चुकता (Closed) हो जाएगा।
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => handleRazorpayPay("loan_repay", selectedLoanObj.loan_id, selectedLoanObj.total_payable)}
-                          disabled={initiatingRazorpay}
-                          className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-sm shadow-lg shadow-blue-600/30 transition active:scale-95 flex items-center justify-center gap-2.5 disabled:opacity-50"
-                        >
-                          {initiatingRazorpay ? (
-                            <>
-                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                              <span>Razorpay विंडो खुल रही है...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Sparkles className="w-4 h-4 text-amber-300" />
-                              <span>⚡ Razorpay से ₹{selectedLoanObj.total_payable} लोन चुकता करें (ऑटो कन्फर्म)</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {repayMsg && (
                       <div

@@ -13,6 +13,7 @@ import {
   sendLoanRepaymentNotificationEmail,
 } from "../../../../../lib/email";
 import { Contribution } from "../../../../../lib/types";
+import { calculateLoanDetails } from "../../../../../lib/loanCalculations";
 
 export async function POST(req: NextRequest) {
   return handleRedirect(req);
@@ -96,11 +97,54 @@ async function handleRedirect(req: NextRequest) {
         // Loan Repayment
         const loan = await dbFindLoanById(loanId);
         if (loan) {
+          const calc = calculateLoanDetails(loan);
+          const amountPaid = Math.round(Number(statusResult.amount) || calc.remainingBalance || loan.requested_amount);
+          const currentRepaid = Math.round(Number(loan.total_repaid) || 0);
+          const newTotalRepaid = currentRepaid + amountPaid;
+          const newRemainingBalance = Math.max(0, calc.remainingBalance - amountPaid);
+
+          const isFullySettled =
+            newRemainingBalance <= 0 ||
+            amountPaid >= calc.foreclosureAmount ||
+            amountPaid >= calc.totalPayable;
+
+          let newInstallmentsPaid = loan.installments_paid_count || 0;
+          if (loan.repayment_plan_type === "installment" && calc.monthlyEmi) {
+            newInstallmentsPaid = Math.min(
+              calc.totalInstallments || 6,
+              Math.floor(newTotalRepaid / calc.monthlyEmi)
+            );
+          }
+
+          const historyEntry: {
+            _id: string;
+            amount: number;
+            date: string;
+            type: "installment" | "full" | "foreclosure" | "partial";
+            payment_mode: "gateway" | "direct_upi" | "cash";
+            note?: string;
+          } = {
+            _id: `repay_ppe_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            amount: amountPaid,
+            date: nowIso,
+            type: isFullySettled ? "foreclosure" : "installment",
+            payment_mode: "gateway",
+            note: `PhonePe Online Payment (Txn: ${txnId})`,
+          };
+
+          const existingHistory = Array.isArray(loan.repayments_history) ? loan.repayments_history : [];
+
           await dbUpdateLoan(loan._id, {
+            status: isFullySettled ? "repaid" : loan.status,
             repayment_status: "approved",
             repayment_verified_at: nowIso,
+            repaid_at: isFullySettled ? nowIso : loan.repaid_at,
+            total_repaid: newTotalRepaid,
+            remaining_balance: isFullySettled ? 0 : newRemainingBalance,
+            installments_paid_count: isFullySettled ? (loan.installment_months || 1) : newInstallmentsPaid,
             repayment_utr: statusResult.providerReferenceId || txnId,
-            repayment_note: "PhonePe गेटवे द्वारा स्वतः सत्यापित",
+            repayment_note: isFullySettled ? "PhonePe द्वारा पूर्ण चुकता" : `PhonePe किश्त भुगतान: ₹${amountPaid}`,
+            repayments_history: [...existingHistory, historyEntry],
           });
 
           if (member?.email) {
@@ -108,7 +152,7 @@ async function handleRedirect(req: NextRequest) {
               type: "approved",
               memberName: member.name,
               memberEmail: member.email,
-              amount: statusResult.amount,
+              amount: amountPaid,
             }).catch(console.warn);
           }
         }

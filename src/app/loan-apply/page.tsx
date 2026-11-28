@@ -43,6 +43,8 @@ export default function PublicLoanApplyPage() {
 
   // Application form state
   const [requestedAmount, setRequestedAmount] = useState<number | "">("");
+  const [repaymentPlanType, setRepaymentPlanType] = useState<"onetime" | "installment">("onetime");
+  const [installmentMonths, setInstallmentMonths] = useState<number>(6);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
@@ -128,6 +130,8 @@ export default function PublicLoanApplyPage() {
           member_id: member._id,
           aadhaar_number: aadhaarInput.replace(/\D/g, ""),
           amount: numAmount,
+          repayment_plan_type: repaymentPlanType,
+          installment_months: repaymentPlanType === "installment" ? installmentMonths : undefined,
           reason,
         }),
       });
@@ -149,6 +153,12 @@ export default function PublicLoanApplyPage() {
   const reqNum = Number(requestedAmount) || 0;
   const processingFee = Math.round(reqNum * 0.05); // 5% processing fee
   const netDisbursed = Math.max(0, reqNum - processingFee); // 95% net to member
+
+  // Interest and EMI calculations
+  const isInstallment = repaymentPlanType === "installment";
+  const emiInterest = isInstallment ? Math.round(reqNum * 0.02 * installmentMonths) : 0;
+  const emiTotalPayable = reqNum + emiInterest;
+  const monthlyEmi = isInstallment ? Math.round(emiTotalPayable / installmentMonths) : emiTotalPayable;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-slate-100 flex flex-col">
@@ -431,9 +441,83 @@ export default function PublicLoanApplyPage() {
                     />
                   </div>
 
+                  {/* Repayment Plan Choice: One-time vs EMI */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider">
+                      लोन वापसी का प्रकार (Repayment Plan) *
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setRepaymentPlanType("onetime")}
+                        className={`p-3 rounded-xl border text-left transition ${
+                          repaymentPlanType === "onetime"
+                            ? "bg-blue-950/70 border-blue-500 text-white shadow-md shadow-blue-500/20"
+                            : "bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-xs text-white">1. एकमुश्त वापसी (One-time)</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                            1 माह में 0% ब्याज
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-snug">
+                          30 दिनों (1 माह) के अंदर पूरा पैसा लौटाने पर <b>कोई ब्याज नहीं (Free)</b>। 1 माह बाद 1% p.m. ब्याज।
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRepaymentPlanType("installment")}
+                        className={`p-3 rounded-xl border text-left transition ${
+                          repaymentPlanType === "installment"
+                            ? "bg-emerald-950/70 border-emerald-500 text-white shadow-md shadow-emerald-500/20"
+                            : "bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-xs text-white">2. आसान मासिक किश्त (EMI)</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                            2% प्रतिमाह (समान किश्त)
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-snug">
+                          2 से 6 माह में आसान किश्तों में चुकाएं। समय से पहले बंद करने पर केवल उसी माह तक का ब्याज लगेगा।
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Installment Months Selector */}
+                  {repaymentPlanType === "installment" && (
+                    <div className="p-3.5 bg-slate-950 rounded-xl border border-emerald-900/60 space-y-2">
+                      <div className="flex justify-between items-center">
+                        <span className="text-xs font-bold text-slate-300">किश्त अवधि चुनें (2 से 6 माह):</span>
+                        <span className="text-xs font-bold text-emerald-400">{installmentMonths} महीने की किश्त</span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {[2, 3, 4, 5, 6].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setInstallmentMonths(m)}
+                            className={`py-2 px-1 rounded-xl text-xs font-black transition border ${
+                              installmentMonths === m
+                                ? "bg-emerald-600 text-white border-emerald-400 shadow-md shadow-emerald-600/30"
+                                : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
+                            }`}
+                          >
+                            {m} माह
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Breakdown Box */}
                   {reqNum > 0 && (
-                    <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2 text-xs">
+                    <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2.5 text-xs">
                       <div className="flex justify-between text-slate-300">
                         <span>आवेदन राशि:</span>
                         <span className="font-bold font-mono">₹{reqNum}</span>
@@ -446,10 +530,36 @@ export default function PublicLoanApplyPage() {
                         <span>आपके खाते में भेजी जाने वाली शुद्ध राशि (95%):</span>
                         <span className="font-mono text-base">₹{netDisbursed}</span>
                       </div>
-                      <div className="flex justify-between text-amber-400 text-[11px] pt-1">
-                        <span>मासिक ब्याज दर:</span>
-                        <span>1% प्रति माह (किश्त अदायगी के समय देय)</span>
-                      </div>
+
+                      {repaymentPlanType === "onetime" ? (
+                        <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-900/60 space-y-1 text-[11px] text-blue-300">
+                          <div className="flex justify-between font-bold text-white">
+                            <span>1 माह (30 दिन) के भीतर वापसी राशि:</span>
+                            <span className="text-emerald-400 font-mono text-xs">₹{reqNum} (0% ब्याज)</span>
+                          </div>
+                          <p className="text-[10px] text-slate-400">
+                            * यदि 1 माह की अवधि समाप्त होने के बाद अदायगी होती है तो 1% प्रतिमाह ब्याज लागू होगा।
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-900/60 space-y-1.5 text-[11px]">
+                          <div className="flex justify-between text-slate-300">
+                            <span>कुल ब्याज (2% x {installmentMonths} माह):</span>
+                            <span className="font-bold font-mono text-amber-400">₹{emiInterest}</span>
+                          </div>
+                          <div className="flex justify-between text-white font-bold">
+                            <span>कुल देय राशि:</span>
+                            <span className="font-bold font-mono">₹{emiTotalPayable}</span>
+                          </div>
+                          <div className="flex justify-between text-emerald-300 border-t border-emerald-900/80 pt-1 font-black text-xs">
+                            <span>मासिक किश्त (EMI):</span>
+                            <span className="font-mono text-sm text-emerald-400">₹{monthlyEmi} / माह ({installmentMonths} किश्तें)</span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 pt-0.5">
+                            ★ प्री-क्लोज सुविधा: किसी भी माह पूरा बकाया देकर बंद करने पर केवल उसी माह तक का ब्याज लगेगा।
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
 

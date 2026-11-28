@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { Member, Contribution, Loan, SystemSettings } from "../../lib/types";
 import { performLogout } from "../../lib/clientLogout";
+import { calculateLoanDetails } from "../../lib/loanCalculations";
 
 function MemberDashboardContent() {
   const router = useRouter();
@@ -706,135 +707,163 @@ function MemberDashboardContent() {
       {activeTab === "loan" && (
         <div className="space-y-3 animate-fade-in">
           {/* Active Loan Status Card */}
-          {activeLoan ? (
-            <div className="p-3 sm:p-3.5 rounded-2xl bg-white border border-indigo-400 shadow-xs space-y-2.5">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="px-2 py-0.2 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold uppercase tracking-wider">
-                      {activeLoan.status === "disbursed"
-                        ? "सक्रिय लोन"
-                        : "आवेदन लंबित"}
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">ID: {activeLoan._id?.slice(-6)}</span>
+          {activeLoan ? (() => {
+            const calc = calculateLoanDetails(activeLoan);
+            const dueNow = calc.planType === "installment"
+              ? (calc.nextEmiAmount || calc.monthlyEmi || calc.remainingBalance)
+              : calc.remainingBalance;
+
+            return (
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-white border border-indigo-400 shadow-xs space-y-2.5">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.2 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold uppercase tracking-wider">
+                        {activeLoan.status === "disbursed" ? "सक्रिय लोन" : "आवेदन लंबित"}
+                      </span>
+                      <span className="px-2 py-0.2 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold border border-blue-200">
+                        {calc.planType === "installment"
+                          ? `मासिक किश्त (${calc.totalInstallments} माह • 2% p.m.)`
+                          : "एकमुश्त (1 माह में 0% ब्याज)"}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">ID: {activeLoan._id?.slice(-6)}</span>
+                    </div>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 mt-1">
+                      ₹{activeLoan.requested_amount} का लोन रिकॉर्ड
+                    </h3>
                   </div>
-                  <h3 className="text-sm sm:text-base font-black text-slate-900 mt-0.5">
-                    ₹{activeLoan.requested_amount} का लोन रिकॉर्ड
-                  </h3>
+
+                  {activeLoan.status === "disbursed" && (
+                    <div>
+                      {activeLoan.repayment_status === "pending_approval" ? (
+                        <div className="p-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-amber-600 animate-spin" />
+                          <span>चुकता समीक्षाधीन (24h में स्वतः स्वीकृत)</span>
+                        </div>
+                      ) : ((currentDay <= 15) || Boolean(systemSettings?.allow_loan_repay_after_15th)) ? (
+                        <div className="flex flex-col items-end gap-1">
+                          <Link
+                            href="/pay?tab=loan_repay"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition active-press"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                            <span>लोन चुकता करें (Pay ₹{dueNow})</span>
+                          </Link>
+                          {currentDay > 15 && systemSettings?.allow_loan_repay_after_15th && (
+                            <span className="text-[9px] text-emerald-600 font-bold">
+                              ★ एडमिन विशेष अनुमति द्वारा 15 के बाद भी सक्रिय
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] space-y-0.5 max-w-sm">
+                          <div className="flex items-center gap-1 font-bold text-amber-800">
+                            <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span>लोन चुकता तारीख समाप्त (15 तारीख)</span>
+                          </div>
+                          <p className="text-[10px] text-slate-600 leading-snug">
+                            आज {currentDay} तारीख है। एडमिन अनुमति पर ही खुलेगा।
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
+                {/* Grace Period or Installment Banner */}
                 {activeLoan.status === "disbursed" && (
-                  <div>
-                    {activeLoan.repayment_status === "pending_approval" ? (
-                      <div className="p-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-amber-600 animate-spin" />
-                        <span>चुकता स्क्रीनशॉट दर्ज है (24h में स्वतः)</span>
-                      </div>
-                    ) : ((currentDay <= 15) || Boolean(systemSettings?.allow_loan_repay_after_15th)) ? (
-                      <div className="flex flex-col items-end gap-1">
-                        <Link
-                          href="/pay?tab=loan_repay"
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition active-press"
-                        >
-                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          <span>लोन चुकता करें (Pay ₹{activeLoan.total_payable})</span>
-                        </Link>
-                        {currentDay > 15 && systemSettings?.allow_loan_repay_after_15th && (
-                          <span className="text-[9px] text-emerald-600 font-bold">
-                            ★ एडमिन विशेष अनुमति द्वारा 15 के बाद भी सक्रिय
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] space-y-0.5 max-w-sm">
-                        <div className="flex items-center gap-1 font-bold text-amber-800">
-                          <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <span>लोन चुकता तारीख समाप्त (15 तारीख)</span>
-                        </div>
-                        <p className="text-[10px] text-slate-600 leading-snug">
-                          आज {currentDay} तारीख है। एडमिन अनुमति पर ही खुलेगा।
+                  calc.planType === "installment" ? (
+                    <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex justify-between items-center">
+                      <span className="font-medium text-[11px]">
+                        किश्त प्रगति: <b>{calc.installmentsPaid} / {calc.totalInstallments} माह पूर्ण</b> ({calc.installmentsRemaining} किश्त शेष)
+                      </span>
+                      <span className="font-bold text-blue-700 text-xs">
+                        EMI: ₹{calc.monthlyEmi} / माह
+                      </span>
+                    </div>
+                  ) : calc.isGracePeriod ? (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-900 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <span className="font-semibold text-[11px]">
+                        🎉 <b>0% ब्याज छूट लागू:</b> 1 माह (30 दिन) के भीतर पूरा भुगतान करने पर कोई ब्याज नहीं लगेगा!
+                      </span>
+                    </div>
+                  ) : null
+                )}
+
+                {/* Rejection Alert if Admin rejected repayment */}
+                {activeLoan.status === "disbursed" && activeLoan.repayment_status === "rejected" && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-start gap-2 shadow-xs">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">⚠️ पिछला लोन अदायगी स्क्रीनशॉट एडमिन द्वारा अस्वीकृत हुआ था</p>
+                      {activeLoan.repayment_note && (
+                        <p className="text-[11px] text-rose-700 mt-0.5">
+                          <b>कारण:</b> {activeLoan.repayment_note}
                         </p>
-                      </div>
-                    )}
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Loan Breakdown Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <span className="text-slate-400 block text-[9px]">आवेदन राशि:</span>
+                    <span className="font-black text-slate-800 text-xs">
+                      ₹{activeLoan.requested_amount}
+                    </span>
+                  </div>
+
+                  <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <span className="text-slate-400 block text-[9px]">5% शुल्क:</span>
+                    <span className="font-bold text-rose-600 text-xs">
+                      -₹{activeLoan.processing_fee_amount}
+                    </span>
+                  </div>
+
+                  <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <span className="text-slate-400 block text-[9px]">प्राप्त (95%):</span>
+                    <span className="font-black text-emerald-700 text-xs">
+                      ₹{activeLoan.disbursed_amount}
+                    </span>
+                  </div>
+
+                  <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <span className="text-slate-400 block text-[9px]">शेष बकाया:</span>
+                    <span className="font-black text-emerald-600 text-xs">
+                      ₹{calc.remainingBalance}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Screenshot Proof by Admin */}
+                {activeLoan.payment_screenshot && (
+                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-blue-900 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3 text-blue-600" />
+                        <span>एडमिन डिस्बर्सल प्रमाण (UTR: {activeLoan.transaction_utr || "—"})</span>
+                      </span>
+                      <button
+                        onClick={() => setPreviewScreenshot(activeLoan.payment_screenshot)}
+                        className="text-[10px] font-bold text-blue-700 hover:underline flex items-center gap-0.5"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>बड़ा देखें</span>
+                      </button>
+                    </div>
+                    <img
+                      src={activeLoan.payment_screenshot}
+                      alt="Payment Proof"
+                      className="max-h-40 rounded-lg border border-blue-200 object-contain bg-white cursor-pointer"
+                      onClick={() => setPreviewScreenshot(activeLoan.payment_screenshot)}
+                    />
                   </div>
                 )}
               </div>
-
-              {/* Rejection Alert if Admin rejected repayment */}
-              {activeLoan.status === "disbursed" && activeLoan.repayment_status === "rejected" && (
-                <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-start gap-2 shadow-xs">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">⚠️ पिछला लोन अदायगी स्क्रीनशॉट एडमिन द्वारा अस्वीकृत हुआ था</p>
-                    {activeLoan.repayment_note && (
-                      <p className="text-[11px] text-rose-700 mt-0.5">
-                        <b>कारण:</b> {activeLoan.repayment_note}
-                      </p>
-                    )}
-                    <p className="text-[10px] text-slate-600 mt-1">
-                      कृपया सही भुगतान कर नया स्क्रीनशॉट पुनः अपलोड करें।
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* Loan Breakdown Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <span className="text-slate-400 block text-[9px]">आवेदन राशि:</span>
-                  <span className="font-black text-slate-800 text-xs">
-                    ₹{activeLoan.requested_amount}
-                  </span>
-                </div>
-
-                <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <span className="text-slate-400 block text-[9px]">5% शुल्क:</span>
-                  <span className="font-bold text-rose-600 text-xs">
-                    -₹{activeLoan.processing_fee_amount}
-                  </span>
-                </div>
-
-                <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <span className="text-slate-400 block text-[9px]">प्राप्त (95%):</span>
-                  <span className="font-black text-emerald-700 text-xs">
-                    ₹{activeLoan.disbursed_amount}
-                  </span>
-                </div>
-
-                <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <span className="text-slate-400 block text-[9px]">ब्याज:</span>
-                  <span className="font-bold text-amber-700 text-xs">
-                    +₹{activeLoan.interest_accumulated || 0}
-                  </span>
-                </div>
-              </div>
-
-              {/* Screenshot Proof by Admin */}
-              {activeLoan.payment_screenshot && (
-                <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-blue-900 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3 text-blue-600" />
-                      <span>एडमिन स्क्रीनशॉट (UTR: {activeLoan.transaction_utr || "—"})</span>
-                    </span>
-                    <button
-                      onClick={() => setPreviewScreenshot(activeLoan.payment_screenshot)}
-                      className="text-[10px] font-bold text-blue-700 hover:underline flex items-center gap-0.5"
-                    >
-                      <Eye className="w-3 h-3" />
-                      <span>बड़ा देखें</span>
-                    </button>
-                  </div>
-                  <img
-                    src={activeLoan.payment_screenshot}
-                    alt="Payment Proof"
-                    className="max-h-40 rounded-lg border border-blue-200 object-contain bg-white cursor-pointer"
-                    onClick={() => setPreviewScreenshot(activeLoan.payment_screenshot)}
-                  />
-                </div>
-              )}
-            </div>
-          ) : (
+            );
+          })() : (
             /* Loan Application Form */
             <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200/80 shadow-xs space-y-2.5">
               <div>

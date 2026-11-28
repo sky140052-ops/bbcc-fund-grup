@@ -93,6 +93,20 @@ export interface Loan {
   transaction_utr?: string;
   payment_screenshot?: string; // Screenshot proof visible to all members
   admin_notes?: string;
+  // Repayment Plan
+  repayment_plan_type?: "onetime" | "installment";
+  installment_months?: number; // 2, 3, 4, 5, 6
+  monthly_installment_amount?: number;
+  installments_paid_count?: number;
+  remaining_balance?: number;
+  repayments_history?: Array<{
+    _id: string;
+    amount: number;
+    date: string;
+    type: "installment" | "full" | "foreclosure" | "partial";
+    payment_mode: "gateway" | "direct_upi" | "cash";
+    note?: string;
+  }>;
   // Repayment by Member
   interest_accumulated?: number;
   total_payable?: number;

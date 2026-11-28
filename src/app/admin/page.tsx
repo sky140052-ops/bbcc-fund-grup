@@ -48,6 +48,7 @@ import {
 import { Member, Contribution, Loan, SystemSettings } from "../../lib/types";
 import { compressImage } from "../../lib/compress";
 import { performLogout } from "../../lib/clientLogout";
+import { calculateLoanDetails } from "../../lib/loanCalculations";
 
 function AdminPageContent() {
   const router = useRouter();
@@ -141,6 +142,15 @@ function AdminPageContent() {
   const [disburseNotes, setDisburseNotes] = useState("");
   const [disbursing, setDisbursing] = useState(false);
   const [disburseMsg, setDisburseMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Manual Loan Repayment Modal State
+  const [manualRepayLoan, setManualRepayLoan] = useState<Loan | null>(null);
+  const [manualRepayAmount, setManualRepayAmount] = useState("");
+  const [manualRepayType, setManualRepayType] = useState<"installment" | "full" | "foreclosure" | "partial">("installment");
+  const [manualRepayMode, setManualRepayMode] = useState<"direct_upi" | "cash" | "gateway">("direct_upi");
+  const [manualRepayNote, setManualRepayNote] = useState("");
+  const [submittingManualRepay, setSubmittingManualRepay] = useState(false);
+  const [manualRepayMsg, setManualRepayMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Screenshot viewer modal
   const [previewScreenshot, setPreviewScreenshot] = useState<string | null>(null);
@@ -1123,35 +1133,127 @@ function AdminPageContent() {
     }
   };
 
+  // Open Manual Loan Repayment Modal
+  const openManualRepayModal = (l: Loan) => {
+    const calc = calculateLoanDetails(l);
+    setManualRepayLoan(l);
+    setManualRepayMsg(null);
+    setManualRepayNote("");
+    setManualRepayMode("direct_upi");
+    if (calc.planType === "installment") {
+      setManualRepayType("installment");
+      setManualRepayAmount(String(calc.nextEmiAmount || calc.monthlyEmi || calc.remainingBalance));
+    } else {
+      setManualRepayType("full");
+      setManualRepayAmount(String(calc.remainingBalance || l.total_payable || l.requested_amount));
+    }
+  };
+
+  // Submit Manual Loan Repayment
+  const handleManualLoanRepaySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualRepayLoan) return;
+    const amountNum = Math.round(Number(manualRepayAmount));
+    if (!amountNum || amountNum <= 0) {
+      setManualRepayMsg({ type: "error", text: "कृपया वैध राशि दर्ज करें।" });
+      return;
+    }
+
+    setSubmittingManualRepay(true);
+    setManualRepayMsg(null);
+    try {
+      const res = await fetch("/api/loans", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loan_id: manualRepayLoan._id,
+          action: "admin_record_manual_payment",
+          amount: amountNum,
+          payment_type: manualRepayType,
+          payment_mode: manualRepayMode,
+          note: manualRepayNote,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "भुगतान दर्ज करने में विफलता।");
+      }
+      setManualRepayMsg({ type: "success", text: data.message || "भुगतान सफलतापूर्वक दर्ज हुआ!" });
+      fetchLoans();
+      setTimeout(() => {
+        setManualRepayLoan(null);
+      }, 1200);
+    } catch (err: any) {
+      setManualRepayMsg({ type: "error", text: err.message || "त्रुटि हुई।" });
+    } finally {
+      setSubmittingManualRepay(false);
+    }
+  };
+
+  // Dynamic WhatsApp QR & UPI link share for Loan Repayment
+  const sendLoanWhatsAppQr = (l: Loan) => {
+    const calc = calculateLoanDetails(l);
+    const amount = calc.planType === "installment"
+      ? (calc.nextEmiAmount || calc.remainingBalance || l.total_payable || l.requested_amount)
+      : (calc.remainingBalance || l.total_payable || l.requested_amount);
+    
+    const upiId = adminUpiInput || settings.admin_upi_id || "sky140052@okaxis";
+    const upiName = adminUpiNameInput || settings.admin_upi_name || "DFI इमरजेंसी सेवा";
+    const note = `DFI लोन अदायगी - ${l.member_name}`;
+
+    const upiIntent = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${amount}&cu=INR&tn=${encodeURIComponent(note)}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(upiIntent)}`;
+
+    let planInfo = "";
+    if (calc.planType === "installment") {
+      planInfo = `📋 प्लान: मासिक किश्त (${calc.totalInstallments} माह)\n🔢 किश्त: ${calc.installmentsPaid} पूर्ण, ${calc.installmentsRemaining} शेष\n💰 इस माह की देय किश्त: ₹${amount}\n⚖️ कुल शेष बकाया: ₹${calc.remainingBalance}`;
+    } else {
+      planInfo = calc.isGracePeriod
+        ? `🎉 1 माह में वापसी पर 0% ब्याज छूट लागू!\n💰 कुल देय मूलधन: ₹${amount} (ब्याज ₹0)`
+        : `💰 कुल देय: ₹${amount} (मूलधन ₹${l.requested_amount} + ब्याज ₹${calc.totalInterest})`;
+    }
+
+    const msg = `नमस्ते ${l.member_name} जी!\nDFI इमरजेंसी सेवा ग्रुप - आपका सक्रिय लोन अदायगी विवरण:\n\n${planInfo}\n\n📱 1-क्लिक UPI भुगतान लिंक:\n${upiIntent}\n\n🖼️ सीधे स्कैन करने हेतु QR कोड:\n${qrUrl}\n\n🌐 ऑनलाइन पोर्टल से 1-क्लिक भुगतान:\n${payLink || "https://bbcc-grup.onrender.com/pay"}?tab=loan_repay\n\n(भुगतान के बाद खाता तुरंत स्वतः अपडेट हो जाएगा)`;
+
+    let waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+    if (l.member_mobile) {
+      const cleanMobile = l.member_mobile.replace(/\D/g, "");
+      if (cleanMobile.length === 10) {
+        waUrl = `https://api.whatsapp.com/send?phone=91${cleanMobile}&text=${encodeURIComponent(msg)}`;
+      }
+    }
+    window.open(waUrl, "_blank");
+  };
+
   // Instant Logout
   const handleLogout = async () => {
     await performLogout();
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-8">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-5 lg:px-6 py-3 sm:py-6 space-y-4 sm:space-y-6 pb-24 sm:pb-12">
       {/* Top Admin Command Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 sm:pb-6 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-slate-200">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-black tracking-wider flex items-center gap-1 border border-amber-300">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] sm:text-[11px] font-black tracking-wider flex items-center gap-1 border border-amber-300">
               <span>👑 DFI मास्टर एडमिन कंट्रोल</span>
             </span>
-            <span className="text-xs text-slate-500 font-semibold hidden sm:inline">• आपातकालीन सेवा कंट्रोल रूम</span>
+            <span className="text-[11px] text-slate-500 font-semibold">• आपातकालीन सेवा</span>
           </div>
-          <h1 className="text-xl sm:text-3xl font-black text-slate-900 tracking-tight mt-1">
+          <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
             DFI प्रशासनिक नियंत्रण केंद्र (Admin Console)
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
             सदस्य KYC सत्यापन, डायरेक्ट UPI जमा रसीद स्वीकृतियां, लोन डिस्बर्सल व सिस्टम सेटिंग्स
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
           <a
             href="/api/admin/export?type=all"
             download
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm hover-lift active-press"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm active:scale-95"
             title="सदस्य, जमा लेन-देन और लोन का पूरा डेटा एक्सेल फाइल में डाउनलोड करें"
           >
             <Download className="w-3.5 h-3.5" />
@@ -3266,15 +3368,20 @@ function AdminPageContent() {
                             </button>
                           </div>
                         ) : (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <span className="text-slate-400 text-xs">सक्रिय लोन</span>
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
                             <button
                               type="button"
-                              onClick={() => {
-                                const m = members.find((x) => x._id === l.member_id) || { name: l.member_name, mobile: (l as any).member_mobile };
-                                sendMemberWhatsAppQr(m as any, l.total_payable || l.requested_amount, `DFI लोन चुकता अदायगी - ${l.member_name}`);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 text-xs font-bold transition"
+                              onClick={() => openManualRepayModal(l)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs active:scale-95"
+                              title="मैन्युअल लोन अदायगी (किश्त / पूरा / नकद) दर्ज करें"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>जमा दर्ज</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => sendLoanWhatsAppQr(l)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 text-xs font-bold transition active:scale-95"
                               title="WhatsApp पर लोन अदायगी QR कोड भेजें"
                             >
                               <Send className="w-3 h-3 text-teal-600" />
@@ -3430,20 +3537,28 @@ function AdminPageContent() {
                         </button>
                       </div>
                     ) : (
-                      <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
+                      <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-[11px] text-slate-500 font-semibold">सक्रिय लोन बकाया</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const m = members.find((x) => x._id === l.member_id) || { name: l.member_name, mobile: (l as any).member_mobile };
-                            sendMemberWhatsAppQr(m as any, l.total_payable || l.requested_amount, `DFI लोन चुकता अदायगी - ${l.member_name}`);
-                          }}
-                          className="py-1 px-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold transition flex items-center gap-1 active:scale-95"
-                          title="WhatsApp पर लोन अदायगी QR कोड भेजें"
-                        >
-                          <Send className="w-3 h-3 text-teal-600" />
-                          <span>QR भेजें</span>
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openManualRepayModal(l)}
+                            className="py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1 active:scale-95 shadow-xs"
+                            title="मैन्युअल लोन अदायगी दर्ज करें"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>जमा दर्ज</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => sendLoanWhatsAppQr(l)}
+                            className="py-1.5 px-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold transition flex items-center gap-1 active:scale-95"
+                            title="WhatsApp पर लोन अदायगी QR कोड भेजें"
+                          >
+                            <Send className="w-3 h-3 text-teal-600" />
+                            <span>QR भेजें</span>
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -3545,6 +3660,272 @@ function AdminPageContent() {
           </div>
         </div>
       )}
+
+      {/* ======================================================== */}
+      {/* MODAL: MANUAL LOAN REPAYMENT (किश्त / पूरा / नकद / UPI)  */}
+      {/* ======================================================== */}
+      {manualRepayLoan && (() => {
+        const calc = calculateLoanDetails(manualRepayLoan);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-fade-in overflow-y-auto">
+            <div className="bg-white rounded-3xl max-w-lg w-full p-4 sm:p-6 shadow-2xl space-y-4 border border-slate-200 animate-scale-in my-auto">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <div>
+                  <h3 className="font-black text-slate-900 text-base sm:text-lg">
+                    मैन्युअल लोन अदायगी दर्ज करें
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    सदस्य {manualRepayLoan.member_name} का लोन खाता अपडेट करें
+                  </p>
+                </div>
+                <button
+                  onClick={() => setManualRepayLoan(null)}
+                  className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Loan Summary Badge */}
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">प्लान प्रकार:</span>
+                  <span className="font-bold text-slate-800">
+                    {calc.planType === "installment"
+                      ? `मासिक किश्त (${calc.totalInstallments} माह • 2% p.m.)`
+                      : "एकमुश्त (1 माह में 0% ब्याज)"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center pt-1 border-t border-slate-200/60">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">मूलधन</span>
+                    <span className="font-bold text-slate-900">₹{manualRepayLoan.requested_amount}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {calc.planType === "installment" ? "कुल देय" : "ब्याज"}
+                    </span>
+                    <span className="font-bold text-amber-600">
+                      ₹{calc.planType === "installment" ? calc.totalPayable : calc.totalInterest}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">शेष बकाया</span>
+                    <span className="font-black text-emerald-600">₹{calc.remainingBalance}</span>
+                  </div>
+                </div>
+
+                {calc.planType === "installment" && (
+                  <div className="pt-1.5 border-t border-slate-200/60 flex justify-between text-[11px]">
+                    <span className="text-slate-500 font-medium">
+                      किश्त प्रगति: {calc.installmentsPaid} / {calc.totalInstallments} माह पूर्ण
+                    </span>
+                    <span className="font-bold text-blue-600">
+                      EMI: ₹{calc.monthlyEmi} / माह
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <form onSubmit={handleManualLoanRepaySubmit} className="space-y-3.5">
+                {/* 1. Payment Type Selector */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    भुगतान श्रेणी (Payment Type) *
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {calc.planType === "installment" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualRepayType("installment");
+                          setManualRepayAmount(String(calc.nextEmiAmount || calc.monthlyEmi || 0));
+                        }}
+                        className={`p-2 rounded-xl border text-xs font-bold transition text-center ${
+                          manualRepayType === "installment"
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        <div>मासिक किश्त</div>
+                        <div className="text-[10px] font-normal opacity-90">₹{calc.nextEmiAmount || calc.monthlyEmi}</div>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualRepayType("full");
+                        setManualRepayAmount(String(calc.remainingBalance));
+                      }}
+                      className={`p-2 rounded-xl border text-xs font-bold transition text-center ${
+                        manualRepayType === "full"
+                          ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      <div>पूरा चुकता (Full)</div>
+                      <div className="text-[10px] font-normal opacity-90">₹{calc.remainingBalance}</div>
+                    </button>
+
+                    {calc.planType === "installment" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualRepayType("foreclosure");
+                          setManualRepayAmount(String(calc.foreclosureAmount));
+                        }}
+                        className={`p-2 rounded-xl border text-xs font-bold transition text-center ${
+                          manualRepayType === "foreclosure"
+                            ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        <div>समय पूर्व क्लोजर</div>
+                        <div className="text-[10px] font-normal opacity-90">₹{calc.foreclosureAmount}</div>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setManualRepayType("partial")}
+                      className={`p-2 rounded-xl border text-xs font-bold transition text-center ${
+                        manualRepayType === "partial"
+                          ? "bg-amber-600 text-white border-amber-600 shadow-sm"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      <div>कस्टम / आंशिक</div>
+                      <div className="text-[10px] font-normal opacity-90">अपनी मर्जी से</div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. Amount Input */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    जमा राशि (Amount in ₹) *
+                  </label>
+                  <input
+                    type="number"
+                    value={manualRepayAmount}
+                    onChange={(e) => setManualRepayAmount(e.target.value)}
+                    required
+                    min={1}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 text-base"
+                    placeholder="उदा. 1000"
+                  />
+                  {manualRepayType === "foreclosure" && calc.foreclosureInterestSaved > 0 && (
+                    <p className="text-[11px] text-emerald-600 font-semibold mt-1">
+                      ⚡ समय पूर्व क्लोजर से सदस्य का ₹{calc.foreclosureInterestSaved} ब्याज माफ हो जाएगा।
+                    </p>
+                  )}
+                </div>
+
+                {/* 3. Payment Mode */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    भुगतान का माध्यम (Payment Mode) *
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setManualRepayMode("direct_upi")}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold text-center transition ${
+                        manualRepayMode === "direct_upi"
+                          ? "bg-blue-50 border-blue-500 text-blue-700 shadow-2xs"
+                          : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      डायरेक्ट UPI
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualRepayMode("cash")}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold text-center transition ${
+                        manualRepayMode === "cash"
+                          ? "bg-emerald-50 border-emerald-500 text-emerald-700 shadow-2xs"
+                          : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      नकद (Cash)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualRepayMode("gateway")}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold text-center transition ${
+                        manualRepayMode === "gateway"
+                          ? "bg-purple-50 border-purple-500 text-purple-700 shadow-2xs"
+                          : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      बैंक ट्रांसफर
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4. Note */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    टिप्पणी / रसीद नोट (वैकल्पिक)
+                  </label>
+                  <input
+                    type="text"
+                    value={manualRepayNote}
+                    onChange={(e) => setManualRepayNote(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="उदा. हाथो-हाथ नकद प्राप्त / UTR: 123456"
+                  />
+                </div>
+
+                {manualRepayMsg && (
+                  <div
+                    className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+                      manualRepayMsg.type === "success"
+                        ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                        : "bg-rose-50 text-rose-800 border border-rose-200"
+                    }`}
+                  >
+                    {manualRepayMsg.type === "success" ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                    )}
+                    <span>{manualRepayMsg.text}</span>
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setManualRepayLoan(null)}
+                    className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    रद्द करें
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingManualRepay}
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                  >
+                    {submittingManualRepay ? (
+                      <>
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>सत्यापित हो रहा है...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>जमा दर्ज करें (Confirm)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ======================================================== */}
       {/* MODAL: VIEW MEMBER DETAILS                               */}

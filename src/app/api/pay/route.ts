@@ -16,20 +16,7 @@ import {
   sendDepositNotificationEmail,
   sendLoanRepaymentNotificationEmail,
 } from "../../../lib/email";
-
-// Helper: Calculate 1% p.m. interest
-function calculateLoanInterest(loan: Loan): { months: number; interest: number; totalPayable: number } {
-  if (loan.status !== "disbursed" || !loan.disbursed_at) {
-    return { months: 0, interest: 0, totalPayable: loan.requested_amount };
-  }
-  const disbursalDate = new Date(loan.disbursed_at);
-  const now = new Date();
-  const diffTime = Math.max(0, now.getTime() - disbursalDate.getTime());
-  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-  const months = Math.max(1, Math.ceil(diffDays / 30));
-  const interest = Math.round(loan.requested_amount * 0.01 * months);
-  return { months, interest, totalPayable: loan.requested_amount + interest };
-}
+import { calculateLoanDetails } from "../../../lib/loanCalculations";
 
 // GET: Public details for payment link (/pay)
 export async function GET(req: NextRequest) {
@@ -121,16 +108,26 @@ export async function GET(req: NextRequest) {
     const loansForRepay = allLoans
       .filter((l) => l.status === "disbursed")
       .map((l) => {
-        const calc = calculateLoanInterest(l);
+        const calc = calculateLoanDetails(l);
         return {
           loan_id: l._id,
           member_id: l.member_id,
           member_name: l.member_name,
           requested_amount: l.requested_amount,
           disbursed_amount: l.disbursed_amount,
-          interest: calc.interest,
+          interest: calc.totalInterest,
           total_payable: calc.totalPayable,
-          months: calc.months,
+          remaining_balance: calc.remainingBalance,
+          months: calc.monthsElapsed,
+          plan_type: calc.planType,
+          is_grace_period: calc.isGracePeriod,
+          monthly_emi: calc.monthlyEmi,
+          installment_months: calc.totalInstallments,
+          installments_paid: calc.installmentsPaid,
+          installments_remaining: calc.installmentsRemaining,
+          next_emi_amount: calc.nextEmiAmount,
+          foreclosure_amount: calc.foreclosureAmount,
+          foreclosure_interest_saved: calc.foreclosureInterestSaved,
           repayment_status: l.repayment_status || "none",
           repayment_screenshot: l.repayment_screenshot || "",
           repayment_note: l.repayment_note || "",
@@ -158,14 +155,24 @@ export async function GET(req: NextRequest) {
 
       const activeLoan = allLoans.find((l) => l.member_id === queriedMemberId && l.status === "disbursed");
       if (activeLoan) {
-        const calc = calculateLoanInterest(activeLoan);
+        const calc = calculateLoanDetails(activeLoan);
         memberActiveLoan = {
           loan_id: activeLoan._id,
           member_id: activeLoan.member_id,
           requested_amount: activeLoan.requested_amount,
-          interest: calc.interest,
+          interest: calc.totalInterest,
           total_payable: calc.totalPayable,
-          months: calc.months,
+          remaining_balance: calc.remainingBalance,
+          months: calc.monthsElapsed,
+          plan_type: calc.planType,
+          is_grace_period: calc.isGracePeriod,
+          monthly_emi: calc.monthlyEmi,
+          installment_months: calc.totalInstallments,
+          installments_paid: calc.installmentsPaid,
+          installments_remaining: calc.installmentsRemaining,
+          next_emi_amount: calc.nextEmiAmount,
+          foreclosure_amount: calc.foreclosureAmount,
+          foreclosure_interest_saved: calc.foreclosureInterestSaved,
           repayment_status: activeLoan.repayment_status || "none",
           repayment_note: activeLoan.repayment_note || "",
         };
@@ -368,8 +375,8 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const calc = calculateLoanInterest(loan);
-      const totalAmountPaid = Number(body.amount) || calc.totalPayable;
+      const calc = calculateLoanDetails(loan);
+      const totalAmountPaid = Number(body.amount) || calc.remainingBalance || calc.totalPayable;
 
       const updates: Partial<Loan> = {
         repayment_screenshot: screenshot,

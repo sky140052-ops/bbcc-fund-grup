@@ -138,6 +138,13 @@ export async function POST(req: NextRequest) {
       const processingFeeAmount = Math.round(requestedAmount * 0.05);
       const disbursedAmount = requestedAmount - processingFeeAmount; // 95% net to member
 
+      // Repayment Plan: One-time or Monthly EMI (2-6 months at 2% p.m.)
+      const planType: "onetime" | "installment" = body.repayment_plan_type === "installment" ? "installment" : "onetime";
+      const installmentMonths = planType === "installment" ? Math.max(2, Math.min(6, Number(body.installment_months) || 6)) : undefined;
+      const totalInterest = installmentMonths ? Math.round(requestedAmount * 0.02 * installmentMonths) : 0;
+      const totalPayable = requestedAmount + totalInterest;
+      const monthlyEmi = installmentMonths ? Math.round(totalPayable / installmentMonths) : undefined;
+
       const newLoan: Loan = {
         _id: `loan_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
         member_id: member._id,
@@ -151,7 +158,13 @@ export async function POST(req: NextRequest) {
         processing_fee_percent: processingFeePercent,
         processing_fee_amount: processingFeeAmount,
         disbursed_amount: disbursedAmount,
-        interest_rate_monthly: 1, // 1% p.m.
+        interest_rate_monthly: planType === "installment" ? 2 : 1,
+        repayment_plan_type: planType,
+        installment_months: installmentMonths,
+        monthly_installment_amount: monthlyEmi,
+        installments_paid_count: 0,
+        total_payable: totalPayable,
+        remaining_balance: totalPayable,
         status: "pending",
         requested_at: new Date().toISOString(),
         reason,

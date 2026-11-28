@@ -10,6 +10,7 @@ import {
 } from "@/lib/astra";
 import { sendDepositNotificationEmail, sendLoanRepaymentNotificationEmail } from "@/lib/email";
 import { Contribution } from "@/lib/types";
+import { calculateLoanDetails } from "@/lib/loanCalculations";
 
 export async function POST(req: NextRequest) {
   const key_secret = process.env.RAZORPAY_KEY_SECRET;
@@ -113,16 +114,54 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "लोन रिकॉर्ड नहीं मिला।" }, { status: 404 });
       }
 
-      const repayAmount = Number(amount) || loan.total_payable || loan.requested_amount;
+      const calc = calculateLoanDetails(loan);
+      const repayAmount = Math.round(Number(amount) || calc.remainingBalance || loan.requested_amount);
+      const currentRepaid = Math.round(Number(loan.total_repaid) || 0);
+      const newTotalRepaid = currentRepaid + repayAmount;
+      const newRemainingBalance = Math.max(0, calc.remainingBalance - repayAmount);
+
+      const isFullySettled =
+        newRemainingBalance <= 0 ||
+        repayAmount >= calc.foreclosureAmount ||
+        repayAmount >= calc.totalPayable;
+
+      let newInstallmentsPaid = loan.installments_paid_count || 0;
+      if (loan.repayment_plan_type === "installment" && calc.monthlyEmi) {
+        newInstallmentsPaid = Math.min(
+          calc.totalInstallments || 6,
+          Math.floor(newTotalRepaid / calc.monthlyEmi)
+        );
+      }
+
+      const historyEntry: {
+        _id: string;
+        amount: number;
+        date: string;
+        type: "installment" | "full" | "foreclosure" | "partial";
+        payment_mode: "gateway" | "direct_upi" | "cash";
+        note?: string;
+      } = {
+        _id: `repay_rzp_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        amount: repayAmount,
+        date: now.toISOString(),
+        type: isFullySettled ? "foreclosure" : "installment",
+        payment_mode: "gateway",
+        note: `Razorpay Online Payment (Txn: ${razorpay_payment_id})`,
+      };
+
+      const existingHistory = Array.isArray(loan.repayments_history) ? loan.repayments_history : [];
 
       await dbUpdateLoan(loan_id, {
-        status: "repaid",
+        status: isFullySettled ? "repaid" : loan.status,
         repayment_status: "approved",
         repayment_auto_approved: true,
-        repaid_at: now.toISOString(),
-        total_repaid: repayAmount,
+        repaid_at: isFullySettled ? now.toISOString() : loan.repaid_at,
+        total_repaid: newTotalRepaid,
+        remaining_balance: isFullySettled ? 0 : newRemainingBalance,
+        installments_paid_count: isFullySettled ? (loan.installment_months || 1) : newInstallmentsPaid,
         repayment_razorpay_id: razorpay_payment_id,
-        repayment_note: "Razorpay Verified Payment",
+        repayment_note: isFullySettled ? "Razorpay द्वारा पूर्ण चुकता" : `Razorpay किश्त भुगतान: ₹${repayAmount}`,
+        repayments_history: [...existingHistory, historyEntry],
       });
 
       sendLoanRepaymentNotificationEmail({
@@ -134,7 +173,9 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        message: `₹${repayAmount} का लोन चुकता Razorpay द्वारा सफलतापूर्वक सत्यापित हो गया! लोन खाता बंद कर दिया गया है।`,
+        message: isFullySettled
+          ? `₹${repayAmount} का लोन चुकता Razorpay द्वारा सफलतापूर्वक सत्यापित हो गया! लोन खाता बंद कर दिया गया है।`
+          : `₹${repayAmount} की किश्त Razorpay द्वारा सफलतापूर्वक दर्ज हुई! शेष बकाया: ₹${newRemainingBalance}`,
         payment_id: razorpay_payment_id,
       });
     }

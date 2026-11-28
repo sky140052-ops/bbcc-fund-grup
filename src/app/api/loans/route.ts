@@ -16,28 +16,7 @@ import {
   sendLoanDisbursalEmail,
   sendLoanRepaymentNotificationEmail,
 } from "../../../lib/email";
-
-// Helper: Calculate 1% p.m. interest
-function calculateLoanInterest(loan: Loan): { months: number; interest: number; totalPayable: number } {
-  if (loan.status !== "disbursed" || !loan.disbursed_at) {
-    return { months: 0, interest: 0, totalPayable: loan.requested_amount };
-  }
-
-  const disbursalDate = new Date(loan.disbursed_at);
-  const now = new Date();
-
-  // Difference in milliseconds
-  const diffTime = Math.max(0, now.getTime() - disbursalDate.getTime());
-  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-  // Months calculated (each 30 days or partial month up to 10th)
-  const months = Math.max(1, Math.ceil(diffDays / 30));
-  const monthlyRate = 0.01; // 1% p.m.
-  const interest = Math.round(loan.requested_amount * monthlyRate * months);
-  const totalPayable = loan.requested_amount + interest;
-
-  return { months, interest, totalPayable };
-}
+import { calculateLoanDetails } from "../../../lib/loanCalculations";
 
 // GET: Fetch loans (All loans or member specific loans)
 export async function GET(req: NextRequest) {
@@ -89,12 +68,19 @@ export async function GET(req: NextRequest) {
 
     // Attach dynamic interest calculations
     const enrichedLoans = allLoans.map((l) => {
-      const calc = calculateLoanInterest(l);
+      const calc = calculateLoanDetails(l);
       return {
         ...l,
-        interest_accumulated: calc.interest,
+        interest_accumulated: calc.totalInterest,
         total_payable: calc.totalPayable,
-        elapsed_months: calc.months,
+        remaining_balance: calc.remainingBalance,
+        elapsed_months: calc.monthsElapsed,
+        is_grace_period: calc.isGracePeriod,
+        monthly_installment_amount: calc.monthlyEmi || l.monthly_installment_amount,
+        next_emi_amount: calc.nextEmiAmount,
+        foreclosure_amount: calc.foreclosureAmount,
+        foreclosure_interest_saved: calc.foreclosureInterestSaved,
+        installments_remaining: calc.installmentsRemaining,
       };
     });
 
@@ -187,6 +173,13 @@ export async function POST(req: NextRequest) {
     const processingFeeAmount = Math.round(requestedAmount * 0.05);
     const disbursedAmount = requestedAmount - processingFeeAmount; // 95% net to member
 
+    // Repayment Plan: One-time or Monthly EMI (2-6 months at 2% p.m.)
+    const planType: "onetime" | "installment" = body.repayment_plan_type === "installment" ? "installment" : "onetime";
+    const installmentMonths = planType === "installment" ? Math.max(2, Math.min(6, Number(body.installment_months) || 6)) : undefined;
+    const totalInterest = installmentMonths ? Math.round(requestedAmount * 0.02 * installmentMonths) : 0;
+    const totalPayable = requestedAmount + totalInterest;
+    const monthlyEmi = installmentMonths ? Math.round(totalPayable / installmentMonths) : undefined;
+
     const newLoan: Loan = {
       _id: `loan_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       member_id: session.userId,
@@ -200,7 +193,13 @@ export async function POST(req: NextRequest) {
       processing_fee_percent: processingFeePercent,
       processing_fee_amount: processingFeeAmount,
       disbursed_amount: disbursedAmount,
-      interest_rate_monthly: 1, // 1% p.m.
+      interest_rate_monthly: planType === "installment" ? 2 : 1,
+      repayment_plan_type: planType,
+      installment_months: installmentMonths,
+      monthly_installment_amount: monthlyEmi,
+      installments_paid_count: 0,
+      total_payable: totalPayable,
+      remaining_balance: totalPayable,
       status: "pending",
       requested_at: new Date().toISOString(),
       reason,
@@ -323,8 +322,8 @@ export async function PUT(req: NextRequest) {
         );
       }
 
-      const calc = calculateLoanInterest(loan);
-      const totalAmountPaid = Number(body.amount) || calc.totalPayable;
+      const calc = calculateLoanDetails(loan);
+      const totalAmountPaid = Number(body.amount) || calc.remainingBalance || calc.totalPayable;
       const screenshot = body.repayment_screenshot || "";
 
       const isAdmin = session.role === "admin" || session.role === "founder";
@@ -421,6 +420,95 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({
         success: true,
         message: "लोन अदायगी स्क्रीनशॉट अस्वीकृत (Reject) कर दिया गया है। लोन पुनः चालू (Disbursed) कर दिया गया है।",
+        loan: { ...loan, ...updates },
+      });
+    }
+
+    // Action 2D: Admin Records Manual Loan Repayment (Cash, Direct UPI, Bank Transfer)
+    if (action === "admin_record_manual_payment") {
+      if (session.role !== "admin" && session.role !== "founder") {
+        return NextResponse.json({ error: "केवल एडमिन ही मैन्युअल भुगतान दर्ज कर सकते हैं।" }, { status: 403 });
+      }
+
+      const amountPaid = Math.round(Number(body.amount) || 0);
+      if (amountPaid <= 0) {
+        return NextResponse.json({ error: "कृपया वैध भुगतान राशि दर्ज करें।" }, { status: 400 });
+      }
+
+      const paymentType: "installment" | "full" | "foreclosure" | "partial" =
+        body.payment_type === "full"
+          ? "full"
+          : body.payment_type === "foreclosure"
+          ? "foreclosure"
+          : body.payment_type === "partial"
+          ? "partial"
+          : "installment";
+
+      const paymentMode: "gateway" | "direct_upi" | "cash" =
+        body.payment_mode === "cash"
+          ? "cash"
+          : body.payment_mode === "gateway"
+          ? "gateway"
+          : "direct_upi";
+      const paymentNote = sanitize(body.note || "");
+      const nowIso = new Date().toISOString();
+
+      const currentRepaid = Math.round(Number(loan.total_repaid) || 0);
+      const newTotalRepaid = currentRepaid + amountPaid;
+
+      // Calculate details
+      const calc = calculateLoanDetails(loan);
+      const newRemainingBalance = Math.max(0, calc.remainingBalance - amountPaid);
+
+      // New installment count if installment
+      let newInstallmentsPaid = loan.installments_paid_count || 0;
+      if (loan.repayment_plan_type === "installment" && calc.monthlyEmi) {
+        newInstallmentsPaid = Math.min(calc.totalInstallments || 6, Math.floor(newTotalRepaid / calc.monthlyEmi));
+      }
+
+      // Is it fully closed?
+      const isFullySettled = newRemainingBalance <= 0 || paymentType === "full" || (paymentType === "foreclosure" && amountPaid >= calc.foreclosureAmount);
+
+      const historyEntry = {
+        _id: `repay_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        amount: amountPaid,
+        date: nowIso,
+        type: paymentType,
+        payment_mode: paymentMode,
+        note: paymentNote || `एडमिन द्वारा मैन्युअल दर्ज (${paymentMode === "cash" ? "नकद" : paymentMode === "direct_upi" ? "डायरेक्ट UPI" : "बैंक ट्रांसफर"})`,
+      };
+
+      const existingHistory = Array.isArray(loan.repayments_history) ? loan.repayments_history : [];
+
+      const updates: Partial<Loan> = {
+        total_repaid: newTotalRepaid,
+        remaining_balance: isFullySettled ? 0 : newRemainingBalance,
+        installments_paid_count: isFullySettled ? (loan.installment_months || 1) : newInstallmentsPaid,
+        status: isFullySettled ? "repaid" : loan.status,
+        repayment_status: "approved",
+        repaid_at: isFullySettled ? nowIso : loan.repaid_at,
+        repayment_verified_at: nowIso,
+        repayment_note: isFullySettled ? "लोन पूर्ण चुकता" : `आंशिक जमा: ₹${amountPaid}`,
+        repayments_history: [...existingHistory, historyEntry],
+      };
+
+      await dbUpdateLoan(loan_id, updates);
+
+      // Trigger email receipt
+      if (memberObj?.email) {
+        sendLoanRepaymentNotificationEmail({
+          type: "approved",
+          memberName: loan.member_name,
+          memberEmail: memberObj.email,
+          amount: amountPaid,
+        }).catch(console.warn);
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: isFullySettled
+          ? `✓ ₹${amountPaid} का भुगतान दर्ज हुआ! सदस्य ${loan.member_name} का लोन पूर्ण चुकता (Closed) हो गया है।`
+          : `✓ ₹${amountPaid} का भुगतान दर्ज हुआ! शेष बकाया: ₹${newRemainingBalance}`,
         loan: { ...loan, ...updates },
       });
     }
