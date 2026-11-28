@@ -725,6 +725,34 @@ function AdminPageContent() {
     }
   };
 
+  // Reject / Cancel Pending Loan Application (by Admin)
+  const handleRejectLoanApplication = async (loanId: string) => {
+    const reason = prompt(
+      "लोन आवेदन अस्वीकार / रद्द करने का कारण दर्ज करें (यह सदस्य को दिखेगा):",
+      "कम्युनिटी फंड में पर्याप्त राशि उपलब्ध नहीं है अथवा जानकारी अधूरी है"
+    );
+    if (reason === null) return;
+
+    try {
+      const res = await fetch("/api/loans", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loan_id: loanId,
+          action: "admin_reject_loan",
+          reason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "लोन आवेदन अस्वीकार करने में त्रुटि।");
+      alert(data.message || "लोन आवेदन सफलतापूर्वक अस्वीकृत (Reject) कर दिया गया!");
+      fetchLoans();
+      fetchAdminStatus();
+    } catch (err: any) {
+      alert(err.message || "त्रुटि आई।");
+    }
+  };
+
   // Calculate Remaining Hours until 24h Auto-Approval
   const calcHoursRemaining = (submittedAt?: string) => {
     if (!submittedAt) return "24 घंटे";
@@ -3373,13 +3401,23 @@ function AdminPageContent() {
                       </td>
                       <td className="py-3 px-4 text-right">
                         {l.status === "pending" ? (
-                          <button
-                            onClick={() => openDisburseModal(l)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 transition"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            <span>पैसा भेजें व स्क्रीनशॉट डालें</span>
-                          </button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => openDisburseModal(l)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 transition shadow-xs"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>स्वीकारें व भेजें</span>
+                            </button>
+                            <button
+                              onClick={() => handleRejectLoanApplication(l._id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 transition active:scale-95 shadow-xs"
+                              title="लोन आवेदन अस्वीकार (Reject) करें"
+                            >
+                              <X className="w-3.5 h-3.5 text-rose-600" />
+                              <span>अस्वीकारें</span>
+                            </button>
+                          </div>
                         ) : l.repayment_status === "pending_approval" ? (
                           <div className="flex items-center justify-end gap-1.5">
                             <button
@@ -3575,14 +3613,24 @@ function AdminPageContent() {
 
                     {/* Action on Mobile */}
                     {l.status === "pending" ? (
-                      <button
-                        type="button"
-                        onClick={() => openDisburseModal(l)}
-                        className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-md shadow-blue-500/20 transition active:scale-95 flex items-center justify-center gap-1.5"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>पैसा भेजें व स्क्रीनशॉट प्रमाण डालें</span>
-                      </button>
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openDisburseModal(l)}
+                          className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>स्वीकारें व भेजें</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRejectLoanApplication(l._id)}
+                          className="w-full py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 transition active:scale-95 flex items-center justify-center gap-1"
+                        >
+                          <X className="w-3.5 h-3.5 text-rose-600" />
+                          <span>अस्वीकारें (Reject)</span>
+                        </button>
+                      </div>
                     ) : l.repayment_status === "pending_approval" ? (
                       <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/60">
                         <button
@@ -3760,13 +3808,27 @@ function AdminPageContent() {
                 )}
               </div>
 
-              <button
-                type="submit"
-                disabled={disbursing}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition disabled:opacity-50"
-              >
-                {disbursing ? "पुष्टि की जा रही है..." : "पुष्टि करें व लोन चालू करें (Confirm)"}
-              </button>
+              <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lId = disburseModalLoan._id;
+                    setDisburseModalLoan(null);
+                    handleRejectLoanApplication(lId);
+                  }}
+                  className="py-3 px-3 sm:px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 transition active:scale-95 flex items-center justify-center gap-1 shrink-0"
+                >
+                  <X className="w-4 h-4 text-rose-600" />
+                  <span>अस्वीकारें</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={disbursing}
+                  className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition disabled:opacity-50 text-xs sm:text-sm shadow-xs"
+                >
+                  {disbursing ? "पुष्टि की जा रही है..." : "पुष्टि करें व लोन चालू करें"}
+                </button>
+              </div>
             </form>
           </div>
         </div>

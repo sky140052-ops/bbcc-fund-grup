@@ -85,9 +85,10 @@ export interface Loan {
   processing_fee_amount: number; // requested_amount * 0.10
   disbursed_amount: number; // requested_amount * 0.90 (Net amount admin sends)
   interest_rate_monthly: number; // 1% per month (1% p.m.)
-  status: "pending" | "approved" | "disbursed" | "repaid" | "rejected";
+  status: "pending" | "approved" | "disbursed" | "repaid" | "rejected" | "cancelled";
   requested_at: string;
   reason?: string;
+  rejection_reason?: string;
   // Disbursal by Admin
   disbursed_at?: string;
   transaction_utr?: string;

@@ -78,6 +78,7 @@ function MemberDashboardContent() {
   const [loanInstallmentMonths, setLoanInstallmentMonths] = useState<number>(6);
   const [loanReasonInput, setLoanReasonInput] = useState("");
   const [submittingLoan, setSubmittingLoan] = useState(false);
+  const [cancellingLoan, setCancellingLoan] = useState(false);
   const [loanMsg, setLoanMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // All Members Directory
@@ -223,6 +224,38 @@ function MemberDashboardContent() {
       setLoanMsg({ type: "error", text: err.message || "लोन आवेदन में समस्या आई।" });
     } finally {
       setSubmittingLoan(false);
+    }
+  };
+
+  // Member Cancels Pending Loan Application
+  const handleCancelLoanApplication = async (loanId: string) => {
+    const confirmed = window.confirm(
+      "क्या आप वाकई अपना लोन आवेदन रद्द (Cancel) करना चाहते हैं? रद्द करने के बाद आप तुरंत नया आवेदन कर सकेंगे।"
+    );
+    if (!confirmed) return;
+
+    setCancellingLoan(true);
+    try {
+      const res = await fetch("/api/loans", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loan_id: loanId,
+          action: "member_cancel_loan",
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "लोन आवेदन रद्द करने में विफल।");
+      }
+
+      alert(data.message || "लोन आवेदन सफलतापूर्वक रद्द कर दिया गया।");
+      fetchDashboardData();
+    } catch (err: any) {
+      alert(err.message || "त्रुटि हुई।");
+    } finally {
+      setCancellingLoan(false);
     }
   };
 
@@ -773,7 +806,44 @@ function MemberDashboardContent() {
                       )}
                     </div>
                   )}
+
+                  {activeLoan.status === "pending" && (
+                    <button
+                      type="button"
+                      onClick={() => handleCancelLoanApplication(activeLoan._id)}
+                      disabled={cancellingLoan}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 transition active:scale-95 shadow-xs"
+                      title="लोन आवेदन रद्द करें"
+                    >
+                      <X className="w-3.5 h-3.5 text-rose-600" />
+                      <span>{cancellingLoan ? "रद्द हो रहा है..." : "आवेदन रद्द करें (Cancel)"}</span>
+                    </button>
+                  )}
                 </div>
+
+                {/* Pending Loan Notification Banner for Member */}
+                {activeLoan.status === "pending" && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+                    <div className="flex items-start sm:items-center gap-2">
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0 animate-pulse" />
+                      <div>
+                        <span className="font-bold text-slate-900 block">लोन आवेदन एडमिन समीक्षा के लिए लंबित है</span>
+                        <span className="text-[11px] text-slate-600">
+                          स्वीकृति के बाद राशि आपके खाते में भेजी जाएगी। यदि राशि या किश्त बदलनी हो, तो आप आवेदन रद्द करके पुनः नया आवेदन कर सकते हैं।
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCancelLoanApplication(activeLoan._id)}
+                      disabled={cancellingLoan}
+                      className="shrink-0 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition active:scale-95 shadow-xs flex items-center gap-1"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>{cancellingLoan ? "रद्द हो रहा है..." : "आवेदन रद्द करें"}</span>
+                    </button>
+                  </div>
+                )}
 
                 {/* Grace Period or Installment Banner */}
                 {activeLoan.status === "disbursed" && (
@@ -1215,7 +1285,7 @@ function MemberDashboardContent() {
                     <tr className="border-b border-slate-100 text-slate-400 uppercase font-bold text-[11px]">
                       <th className="py-2.5 px-4">आवेदन तारीख</th>
                       <th className="py-2.5 px-4">आवेदन राशि</th>
-                      <th className="py-2.5 px-4">प्राप्त राशि (90%)</th>
+                      <th className="py-2.5 px-4">प्राप्त राशि (95%)</th>
                       <th className="py-2.5 px-4">स्थिति</th>
                       <th className="py-2.5 px-4">स्क्रीनशॉट प्रूफ</th>
                       <th className="py-2.5 px-4">सर्टिफिकेट (PDF)</th>
@@ -1240,14 +1310,22 @@ function MemberDashboardContent() {
                                 ? "bg-emerald-100 text-emerald-800"
                                 : l.status === "disbursed"
                                 ? "bg-blue-100 text-blue-800"
-                                : "bg-amber-100 text-amber-800"
+                                : l.status === "pending"
+                                ? "bg-amber-100 text-amber-800"
+                                : l.status === "cancelled"
+                                ? "bg-slate-100 text-slate-700"
+                                : "bg-rose-100 text-rose-800"
                             }`}
                           >
                             {l.status === "repaid"
                               ? "चुकता (Repaid)"
                               : l.status === "disbursed"
                               ? "चालू (Active)"
-                              : "लंबित"}
+                              : l.status === "pending"
+                              ? "लंबित (Pending)"
+                              : l.status === "cancelled"
+                              ? "रद्द (Cancelled)"
+                              : "अस्वीकृत (Rejected)"}
                           </span>
                         </td>
                         <td className="py-2.5 px-4">

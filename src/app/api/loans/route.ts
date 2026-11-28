@@ -523,17 +523,64 @@ export async function PUT(req: NextRequest) {
       });
     }
 
-    // Action 3: Admin Rejects Loan
-    if (action === "admin_reject") {
+    // Action 3: Admin Rejects Pending Loan Application
+    if (action === "admin_reject" || action === "admin_reject_loan" || action === "admin_reject_application") {
       if (session.role !== "admin" && session.role !== "founder") {
-        return NextResponse.json({ error: "केवल एडमिन ही लोन रद्द कर सकते हैं।" }, { status: 403 });
+        return NextResponse.json({ error: "केवल एडमिन ही लोन आवेदन अस्वीकृत कर सकते हैं।" }, { status: 403 });
       }
 
-      await dbUpdateLoan(loan_id, { status: "rejected", admin_notes: sanitize(body.reason || "एडमिन द्वारा अस्वीकृत") });
+      if (loan.status !== "pending") {
+        return NextResponse.json(
+          { error: `केवल लंबित (Pending) लोन आवेदन ही अस्वीकृत किए जा सकते हैं। वर्तमान स्थिति: ${loan.status}` },
+          { status: 400 }
+        );
+      }
+
+      const cleanReason = sanitize(body.reason || "एडमिन द्वारा आवेदन अस्वीकृत किया गया");
+      const updates: Partial<Loan> = {
+        status: "rejected",
+        admin_notes: cleanReason,
+        rejection_reason: cleanReason,
+      };
+
+      await dbUpdateLoan(loan_id, updates);
 
       return NextResponse.json({
         success: true,
-        message: "लोन आवेदन अस्वीकृत कर दिया गया।",
+        message: "लोन आवेदन सफलतापूर्वक अस्वीकृत (Reject) कर दिया गया है।",
+        loan: { ...loan, ...updates },
+      });
+    }
+
+    // Action 4: Member Cancels Pending Loan Application
+    if (action === "member_cancel" || action === "member_cancel_loan") {
+      const isOwner = loan.member_id === session.userId;
+      const isAdmin = session.role === "admin" || session.role === "founder";
+
+      if (!isOwner && !isAdmin) {
+        return NextResponse.json({ error: "आप इस लोन आवेदन को रद्द करने के लिए अधिकृत नहीं हैं।" }, { status: 403 });
+      }
+
+      if (loan.status !== "pending") {
+        return NextResponse.json(
+          { error: `केवल लंबित (Pending) लोन ही रद्द किया जा सकता है। वर्तमान स्थिति: ${loan.status}` },
+          { status: 400 }
+        );
+      }
+
+      const cleanReason = isOwner ? "सदस्य द्वारा स्वयं रद्द किया गया (Cancelled by member)" : "एडमिन द्वारा रद्द किया गया";
+      const updates: Partial<Loan> = {
+        status: "cancelled",
+        admin_notes: cleanReason,
+        rejection_reason: cleanReason,
+      };
+
+      await dbUpdateLoan(loan_id, updates);
+
+      return NextResponse.json({
+        success: true,
+        message: "लोन आवेदन सफलतापूर्वक रद्द (Cancel) कर दिया गया है। आप आवश्यकता पड़ने पर नया आवेदन कर सकते हैं।",
+        loan: { ...loan, ...updates },
       });
     }
 
