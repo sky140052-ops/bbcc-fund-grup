@@ -46,6 +46,9 @@ interface PayPageData {
   current_day: number;
   is_deposit_allowed: boolean;
   is_repay_allowed: boolean;
+  phonepe_configured?: boolean;
+  razorpay_configured?: boolean;
+  razorpay_key_id?: string;
   settings: {
     admin_upi_id: string;
     admin_upi_name: string;
@@ -101,6 +104,7 @@ export default function PublicPayPage() {
 
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [initiatingPhonePe, setInitiatingPhonePe] = useState(false);
+  const [initiatingRazorpay, setInitiatingRazorpay] = useState(false);
   const [urlStatus, setUrlStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -150,6 +154,130 @@ export default function PublicPayPage() {
       setDepositMsg({ type: "error", text: err.message || "PhonePe पेमेंट एरर" });
     } finally {
       setInitiatingPhonePe(false);
+    }
+  };
+
+  // Dynamic Razorpay Script Loader
+  const loadRazorpayScript = (): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (typeof window !== "undefined" && (window as any).Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  };
+
+  // Handle Razorpay Payment
+  const handleRazorpayPay = async (
+    paymentType: "deposit" | "loan_repay",
+    targetLoanId?: string,
+    targetAmount?: number
+  ) => {
+    const memberId = paymentType === "deposit" ? selectedMemberId : selectedLoanObj?.member_id;
+    if (!memberId) {
+      alert("कृपया पहले सदस्य का चयन करें।");
+      return;
+    }
+
+    const payAmount = targetAmount || (paymentType === "deposit" ? totalPayable : (selectedLoanObj?.total_payable || 0));
+    if (!payAmount || payAmount <= 0) {
+      alert("अमान्य भुगतान राशि।");
+      return;
+    }
+
+    setInitiatingRazorpay(true);
+    try {
+      const isLoaded = await loadRazorpayScript();
+      if (!isLoaded) {
+        throw new Error("Razorpay SDK लोड करने में विफलता। कृपया इंटरनेट चेक करें।");
+      }
+
+      // 1. Create Order
+      const orderRes = await fetch("/api/pay/razorpay/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          member_id: memberId,
+          amount: payAmount,
+          payment_type: paymentType,
+          loan_id: targetLoanId || (paymentType === "loan_repay" ? selectedLoanId : undefined),
+        }),
+      });
+      const orderData = await orderRes.json();
+      if (!orderRes.ok) {
+        throw new Error(orderData.error || "ऑर्डर जनरेट नहीं हो सका।");
+      }
+
+      // 2. Open Razorpay Modal
+      const options = {
+        key: orderData.key_id,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: "DFI कम्युनिटी स्वयं सहायता समूह",
+        description: paymentType === "deposit" ? "मासिक बचत अंशदान" : "लोन चुकता अदायगी",
+        order_id: orderData.order_id,
+        prefill: {
+          name: orderData.member_name,
+          email: orderData.member_email,
+          contact: orderData.member_mobile,
+        },
+        theme: {
+          color: "#2563eb",
+        },
+        handler: async function (response: any) {
+          try {
+            const verifyRes = await fetch("/api/pay/razorpay/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                member_id: memberId,
+                amount: payAmount,
+                payment_type: paymentType,
+                loan_id: targetLoanId || (paymentType === "loan_repay" ? selectedLoanId : undefined),
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok) {
+              throw new Error(verifyData.error || "सत्यापन विफल हुआ।");
+            }
+
+            if (paymentType === "deposit") {
+              setDepositMsg({
+                type: "success",
+                text: verifyData.message || "✓ मासिक अंशदान Razorpay द्वारा सफलतापूर्वक जमा हो गया!",
+              });
+            } else {
+              setRepayMsg({
+                type: "success",
+                text: verifyData.message || "✓ लोन चुकता Razorpay द्वारा सफलतापूर्वक स्वीकृत हो गया!",
+              });
+            }
+            fetchData(memberId);
+          } catch (vErr: any) {
+            alert(vErr.message || "सत्यापन त्रुटि");
+          }
+        },
+        modal: {
+          ondismiss: function () {
+            setInitiatingRazorpay(false);
+          },
+        },
+      };
+
+      const paymentObject = new (window as any).Razorpay(options);
+      paymentObject.open();
+    } catch (err: any) {
+      alert(err.message || "Razorpay पेमेंट शुरू करने में विफलता।");
+    } finally {
+      setInitiatingRazorpay(false);
     }
   };
 
@@ -541,6 +669,37 @@ export default function PublicPayPage() {
                     </p>
                   </div>
 
+                  {/* Razorpay 1-Click Auto Payment Gateway */}
+                  {pageData?.razorpay_configured && (
+                    <div className="p-4 rounded-2xl bg-gradient-to-b from-blue-950/80 via-slate-900 to-indigo-950/80 border border-blue-500/40 text-center space-y-2.5 shadow-lg shadow-blue-900/20">
+                      <div className="flex items-center justify-center gap-1.5 text-xs font-black text-blue-200">
+                        <Sparkles className="w-4 h-4 text-amber-300" />
+                        <span>Razorpay 1-क्लिक भुगतान (Zero Screenshot • Auto Confirmation)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-snug">
+                        UPI, Google Pay, PhonePe, Paytm अथवा नेटबैंकिंग से सीधे पे करें। स्क्रीनशॉट की आवश्यकता नहीं, तुरंत स्वीकृत।
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleRazorpayPay("deposit")}
+                        disabled={initiatingRazorpay || !selectedMemberId}
+                        className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs sm:text-sm shadow-md shadow-blue-500/30 transition active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        {initiatingRazorpay ? (
+                          <>
+                            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            <span>Razorpay विंडो खुल रही है...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-4 h-4 text-amber-300" />
+                            <span>⚡ Razorpay से ₹{totalPayable} पे करें (ऑटो कन्फर्म)</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
                   {/* PhonePe 1-Click Auto Payment Gateway */}
                   <div className="p-4 rounded-2xl bg-gradient-to-b from-purple-950/80 via-slate-900 to-indigo-950/80 border border-purple-500/40 text-center space-y-2.5 shadow-lg shadow-purple-900/20">
                     <div className="flex items-center justify-center gap-1.5 text-xs font-black text-purple-200">
@@ -841,6 +1000,37 @@ export default function PublicPayPage() {
                         </span>
                       </div>
                     </div>
+
+                    {/* Razorpay 1-Click Loan Repayment */}
+                    {pageData?.razorpay_configured && (
+                      <div className="p-4 rounded-xl bg-gradient-to-b from-blue-950/80 via-slate-900 to-indigo-950/80 border border-blue-500/40 text-center space-y-2.5 shadow-lg shadow-blue-900/20">
+                        <div className="flex items-center justify-center gap-1.5 text-xs font-black text-blue-200">
+                          <Sparkles className="w-4 h-4 text-amber-300" />
+                          <span>Razorpay 1-क्लिक लोन चुकता (Zero Screenshot • Instant NOC)</span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 leading-snug">
+                          सीधे Razorpay से ₹{selectedLoanObj.total_payable} का भुगतान करें। लोन खाता स्वतः तुरंत चुकता (Closed) हो जाएगा।
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleRazorpayPay("loan_repay", selectedLoanObj.loan_id, selectedLoanObj.total_payable)}
+                          disabled={initiatingRazorpay}
+                          className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs sm:text-sm shadow-md shadow-blue-500/30 transition active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          {initiatingRazorpay ? (
+                            <>
+                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                              <span>Razorpay विंडो खुल रही है...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="w-4 h-4 text-amber-300" />
+                              <span>⚡ Razorpay से ₹{selectedLoanObj.total_payable} लोन चुकता करें</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
 
                     {/* QR Code & UPI Details */}
                     <div className="flex flex-col sm:flex-row items-center gap-5 p-4 bg-slate-950 rounded-xl border border-slate-800">

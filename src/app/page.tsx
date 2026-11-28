@@ -1170,17 +1170,8 @@ export default function AppEntryPage() {
         <div className="pt-3 border-t border-slate-100 text-center space-y-2">
           <p className="text-[10px] text-slate-400 flex items-center justify-center gap-1 font-medium">
             <Lock className="w-3 h-3 text-emerald-600" />
-            <span>256-Bit SSL सुरक्षित • PhonePe व UPI अधिकृत</span>
+            <span>256-Bit SSL सुरक्षित • Razorpay व UPI अधिकृत</span>
           </p>
-          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-[10px] text-slate-500 leading-normal space-y-1">
-            <p className="font-bold text-slate-700 flex items-center justify-center gap-1">
-              <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
-              <span>दहिला, परजुआर, अरेर, मधुबनी, बिहार - 847229</span>
-            </p>
-            <p>
-              हेल्पलाइन: <a href="tel:+917543952488" className="font-bold text-slate-700 hover:underline">+91 7543952488</a> • ईमेल: <a href="mailto:sky140052@gmail.com" className="font-bold text-slate-700 hover:underline">sky140052@gmail.com</a>
-            </p>
-          </div>
           <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10px] font-semibold text-slate-500 pt-0.5">
             <Link href="/contact" className="hover:text-blue-600 transition">
               संपर्क करें (Contact)
@@ -1191,7 +1182,7 @@ export default function AppEntryPage() {
             </Link>
             <span>•</span>
             <Link href="/privacy" className="hover:text-blue-600 transition">
-              गोपनीयता (Privacy)
+              गोपनीयता नीति (Privacy)
             </Link>
             <span>•</span>
             <Link href="/refund" className="hover:text-blue-600 transition">

@@ -178,6 +178,15 @@ export async function GET(req: NextRequest) {
       !process.env.PHONEPE_MERCHANT_ID.includes("placeholder")
     );
 
+    const razorpayKeyId = process.env.RAZORPAY_KEY_ID || "";
+    const razorpayKeySecret = process.env.RAZORPAY_KEY_SECRET || "";
+    const razorpayConfigured = Boolean(
+      razorpayKeyId &&
+      razorpayKeySecret &&
+      !razorpayKeyId.includes("placeholder") &&
+      !razorpayKeySecret.includes("placeholder")
+    );
+
     return NextResponse.json({
       success: true,
       current_month: currentMonth,
@@ -185,6 +194,8 @@ export async function GET(req: NextRequest) {
       is_deposit_allowed: isDepositAllowed,
       is_repay_allowed: isRepayAllowed,
       phonepe_configured: phonepeConfigured,
+      razorpay_configured: razorpayConfigured,
+      razorpay_key_id: razorpayConfigured ? razorpayKeyId : "",
       settings: {
         admin_upi_id: settings.admin_upi_id || "sky140052@okaxis",
         admin_upi_name: settings.admin_upi_name || "DFI इमरजेंसी सेवा",

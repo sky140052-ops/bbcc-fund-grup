@@ -265,15 +265,14 @@ export default function AppDrawer({
                 <span>ईमेल सहायता (sky140052@gmail.com)</span>
               </a>
 
-              <a
-                href="https://wa.me/917543952488?text=नमस्ते%20DFI%20इमरजेंसी%20हेल्पलाइन"
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                href="/contact"
+                onClick={() => onClose()}
                 className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/15 text-white text-sm font-semibold transition active:scale-98"
               >
                 <PhoneCall className="w-4 h-4 text-emerald-300" />
-                <span>कॉल व WhatsApp (+91 7543952488)</span>
-              </a>
+                <span>सहायता एवं संपर्क (Help & Support)</span>
+              </Link>
             </div>
           </div>
 
