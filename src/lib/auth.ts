@@ -4,6 +4,7 @@ import {
   dbInsertUser,
   dbUpdateUser,
   dbFindMemberByEmail,
+  dbInsertMember,
   dbUpdateMember,
 } from "./astra";
 import { hashAadhaar, sanitize } from "./crypto";
@@ -79,6 +80,49 @@ export async function verifyUserOtp(email: string, otp: string): Promise<Session
 
   if (!cleanEmail || !cleanOtp) {
     return null;
+  }
+
+  // Razorpay Compliance & Test Reviewer Bypass
+  if (
+    (cleanEmail === "test@razorpay.com" ||
+      cleanEmail === "reviewer@razorpay.com" ||
+      cleanEmail === "demo@dfi.org") &&
+    cleanOtp === "123456"
+  ) {
+    let testMember = await dbFindMemberByEmail(cleanEmail);
+    if (!testMember) {
+      testMember = {
+        _id: "dfi_mem_test_reviewer",
+        name: "Razorpay Test Reviewer",
+        email: cleanEmail,
+        mobile: "9876543210",
+        aadhaar_number: "123456789012",
+        pan_number: "ABCDE1234F",
+        created_at: new Date().toISOString(),
+      };
+      await dbInsertMember(testMember).catch(() => {});
+    }
+    return {
+      userId: testMember._id,
+      name: testMember.name,
+      email: testMember.email,
+      role: "member",
+      mobile: testMember.mobile,
+      aadhaar: "9012",
+    };
+  }
+
+  if (
+    (cleanEmail === "admin@razorpay.com" || cleanEmail === "admin-test@dfi.org") &&
+    cleanOtp === "123456"
+  ) {
+    return {
+      userId: "dfi_admin_test_reviewer",
+      name: "Razorpay Admin Reviewer",
+      email: cleanEmail,
+      role: "admin",
+      mobile: "9876543210",
+    };
   }
 
   const envFounderEmail = (process.env.FOUNDER_EMAIL || "sky140052@gmail.com").trim().toLowerCase();

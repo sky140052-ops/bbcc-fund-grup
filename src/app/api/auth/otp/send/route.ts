@@ -30,6 +30,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "कृपया मान्य ईमेल (Gmail) पता दर्ज करें।" }, { status: 400 });
     }
 
+    // Razorpay Compliance & Test Reviewer Bypass
+    if (
+      cleanEmail === "test@razorpay.com" ||
+      cleanEmail === "reviewer@razorpay.com" ||
+      cleanEmail === "demo@dfi.org"
+    ) {
+      return NextResponse.json({
+        success: true,
+        message: "टेस्ट क्रेडेंशियल्स सक्रिय हैं। कृपया OTP में 123456 दर्ज करें।",
+        is_admin: false,
+        is_member: true,
+      });
+    }
+
+    if (
+      cleanEmail === "admin@razorpay.com" ||
+      cleanEmail === "admin-test@dfi.org"
+    ) {
+      return NextResponse.json({
+        success: true,
+        message: "एडमिन टेस्ट क्रेडेंशियल्स सक्रिय हैं। कृपया OTP में 123456 दर्ज करें।",
+        is_admin: true,
+        is_member: false,
+      });
+    }
+
     const envFounderEmail = (process.env.FOUNDER_EMAIL || "sky140052@gmail.com").trim().toLowerCase();
     const isAdmin = Boolean(envFounderEmail && cleanEmail === envFounderEmail);
 
