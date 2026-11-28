@@ -30,9 +30,9 @@ import {
   X,
   Mail,
   Share2,
+  Sparkles,
 } from "lucide-react";
 import { Member, Contribution, Loan, SystemSettings } from "../../lib/types";
-import { compressImage } from "../../lib/compress";
 import { performLogout } from "../../lib/clientLogout";
 
 function MemberDashboardContent() {
@@ -64,16 +64,6 @@ function MemberDashboardContent() {
   const [communityPoolTotal, setCommunityPoolTotal] = useState(0);
   const [myTotalDeposited, setMyTotalDeposited] = useState(0);
   const [depositMsg, setDepositMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
-  // Direct UPI Screenshot Deposit Modal State
-  const [showDepositModal, setShowDepositModal] = useState(false);
-  const [depositScreenshot, setDepositScreenshot] = useState<string>("");
-  const [submittingDeposit, setSubmittingDeposit] = useState(false);
-
-  // Direct UPI Loan Repayment Modal State
-  const [showRepayModal, setShowRepayModal] = useState(false);
-  const [repayScreenshot, setRepayScreenshot] = useState<string>("");
-  const [submittingRepay, setSubmittingRepay] = useState(false);
 
   const [copiedUpi, setCopiedUpi] = useState(false);
 
@@ -178,122 +168,6 @@ function MemberDashboardContent() {
   // Instant Logout
   const handleLogout = async () => {
     await performLogout();
-  };
-
-  // Handle Screenshot Upload for Monthly Deposit (Auto-compressed)
-  const handleDepositFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const compressed = await compressImage(file, { maxWidth: 800, maxHeight: 1000, quality: 0.75 });
-      setDepositScreenshot(compressed);
-    } catch {
-      alert("फ़ोटो लोड करने में त्रुटि। कृपया पुनः प्रयास करें।");
-    }
-  };
-
-  // Submit Monthly Deposit Screenshot
-  const handleSubmitDepositScreenshot = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!depositScreenshot) {
-      alert("कृपया भुगतान का स्क्रीनशॉट अपलोड करें।");
-      return;
-    }
-
-    setSubmittingDeposit(true);
-    try {
-      const localToken = typeof window !== "undefined" ? localStorage.getItem("dfi_token") : null;
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (localToken) headers["Authorization"] = `Bearer ${localToken}`;
-
-      const res = await fetch("/api/contributions", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          amount: monthlyDepositAmount,
-          payment_screenshot: depositScreenshot,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "जमा स्क्रीनशॉट दर्ज करने में विफल।");
-      }
-
-      setDepositMsg({
-        type: "success",
-        text:
-          data.message ||
-          `₹${totalPayableAmount} (${
-            platformFee > 0
-              ? `मूल अंशदान ₹${monthlyDepositAmount} + ₹${platformFee} शुल्क`
-              : `अंशदान ₹${monthlyDepositAmount} मुफ़्त शुल्क`
-          }) का स्क्रीनशॉट दर्ज हो गया है! एडमिन द्वारा या 24 घंटे में स्वतः (Auto-Approve) आपके खाते में ₹${monthlyDepositAmount} जुड़ जाएगा।`,
-      });
-      setShowDepositModal(false);
-      setDepositScreenshot("");
-      fetchDashboardData();
-    } catch (err: any) {
-      alert(err.message || "त्रुटि आई।");
-    } finally {
-      setSubmittingDeposit(false);
-    }
-  };
-
-  // Handle Screenshot Upload for Loan Repay (Auto-compressed)
-  const handleRepayFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const compressed = await compressImage(file, { maxWidth: 800, maxHeight: 1000, quality: 0.75 });
-      setRepayScreenshot(compressed);
-    } catch {
-      alert("फ़ोटो लोड करने में त्रुटि।");
-    }
-  };
-
-  // Submit Loan Repayment Screenshot
-  const handleSubmitRepayScreenshot = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeLoan) return;
-    if (!repayScreenshot) {
-      alert("कृपया भुगतान का स्क्रीनशॉट अपलोड करें।");
-      return;
-    }
-
-    setSubmittingRepay(true);
-    const totalPayable = activeLoan.total_payable || activeLoan.requested_amount;
-
-    try {
-      const localToken = typeof window !== "undefined" ? localStorage.getItem("dfi_token") : null;
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (localToken) headers["Authorization"] = `Bearer ${localToken}`;
-
-      const res = await fetch("/api/loans", {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({
-          loan_id: activeLoan._id,
-          action: "member_repay",
-          amount: totalPayable,
-          repayment_screenshot: repayScreenshot,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "लोन चुकता स्क्रीनशॉट दर्ज करने में विफल।");
-      }
-
-      alert(data.message || "लोन चुकता स्क्रीनशॉट दर्ज हो गया! 24 घंटे में स्वतः (Auto-Approve) चुकता हो जाएगा।");
-      setShowRepayModal(false);
-      setRepayScreenshot("");
-      fetchDashboardData();
-    } catch (err: any) {
-      alert(err.message || "त्रुटि आई।");
-    } finally {
-      setSubmittingRepay(false);
-    }
   };
 
   // Submit Loan Request (Up to Total Community Pool)
@@ -688,16 +562,13 @@ function MemberDashboardContent() {
 
               {((currentDay >= 1 && currentDay <= 10) || Boolean(systemSettings?.allow_deposit_after_10th)) ? (
                 <div className="space-y-1">
-                  <button
-                    onClick={() => {
-                      setDepositScreenshot("");
-                      setShowDepositModal(true);
-                    }}
+                  <Link
+                    href="/pay?tab=deposit"
                     className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white text-blue-700 font-bold text-xs hover:bg-blue-50 transition shadow-xs active-press"
                   >
-                    <QrCode className="w-3.5 h-3.5 text-blue-600" />
-                    <span>₹{totalPayableAmount} जमा करें (QR / UPI)</span>
-                  </button>
+                    <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                    <span>₹{totalPayableAmount} जमा करें (ऑनलाइन गेटवे)</span>
+                  </Link>
                   {currentDay > 10 && systemSettings?.allow_deposit_after_10th && (
                     <p className="text-[9px] text-emerald-200 font-bold text-center">
                       ★ एडमिन विशेष अनुमति द्वारा 10 के बाद भी सक्रिय
@@ -861,16 +732,13 @@ function MemberDashboardContent() {
                       </div>
                     ) : ((currentDay <= 15) || Boolean(systemSettings?.allow_loan_repay_after_15th)) ? (
                       <div className="flex flex-col items-end gap-1">
-                        <button
-                          onClick={() => {
-                            setRepayScreenshot("");
-                            setShowRepayModal(true);
-                          }}
+                        <Link
+                          href="/pay?tab=loan_repay"
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition active-press"
                         >
-                          <QrCode className="w-3.5 h-3.5" />
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                           <span>लोन चुकता करें (Pay ₹{activeLoan.total_payable})</span>
-                        </button>
+                        </Link>
                         {currentDay > 15 && systemSettings?.allow_loan_repay_after_15th && (
                           <span className="text-[9px] text-emerald-600 font-bold">
                             ★ एडमिन विशेष अनुमति द्वारा 15 के बाद भी सक्रिय
@@ -1600,261 +1468,7 @@ function MemberDashboardContent() {
         </div>
       )}
 
-      {/* Direct UPI Monthly Deposit Modal (Only Screenshot Required) */}
-      {showDepositModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl space-y-4 animate-scale-in glass-panel my-8 border border-slate-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                  <QrCode className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-black text-slate-900 text-base">मासिक अंशदान जमा (₹{totalPayableAmount})</h4>
-                  <p className="text-[11px] text-slate-500">सीधे UPI / QR द्वारा भुगतान करें</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowDepositModal(false)}
-                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            {/* Transparent Breakdown Box */}
-            <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs space-y-1">
-              <div className="flex justify-between text-slate-700">
-                <span>मूल मासिक बचत अंशदान:</span>
-                <span className="font-bold text-emerald-700">₹{monthlyDepositAmount}</span>
-              </div>
-              <div className="flex justify-between text-slate-700">
-                <span>प्लेटफ़ॉर्म मेंटेनेंस शुल्क:</span>
-                <span className="font-bold text-blue-700">
-                  {platformFee === 0 ? "₹0 (मुफ़्त / Free)" : `+₹${platformFee}`}
-                </span>
-              </div>
-              <div className="border-t border-blue-200 pt-1 flex justify-between font-black text-slate-900 text-sm">
-                <span>कुल भुगतान राशि:</span>
-                <span className="text-blue-700">₹{totalPayableAmount}</span>
-              </div>
-              <p className="text-[10px] text-slate-500 italic pt-0.5">
-                {platformFee > 0
-                  ? `* आपके फंड बचत खाते में मूल राशि (₹${monthlyDepositAmount}) ही जुड़ेगी। ₹${platformFee} प्लेटफ़ॉर्म शुल्क है।`
-                  : `* आपके फंड बचत खाते में पूरी मूल राशि (₹${monthlyDepositAmount}) जुड़ेगी। कोई अतिरिक्त शुल्क नहीं है।`}
-              </p>
-            </div>
-
-            {/* QR Code Card */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-3">
-              <div className="inline-block p-2.5 bg-white rounded-2xl border border-slate-200 shadow-sm">
-                <img
-                  src={
-                    systemSettings?.admin_qr_code ||
-                    `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
-                      `upi://pay?pa=${adminUpi}&pn=${adminName}&am=${totalPayableAmount}&cu=INR`
-                    )}`
-                  }
-                  alt="Admin Payment QR Code"
-                  className="w-48 h-48 mx-auto object-contain rounded-xl"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-                  एडमिन UPI ID
-                </span>
-                <div className="flex items-center justify-center gap-2">
-                  <span className="font-mono font-bold text-slate-800 text-sm">{adminUpi}</span>
-                  <button
-                    onClick={handleCopyUpi}
-                    className="p-1 rounded-lg hover:bg-slate-200 text-slate-500 transition text-xs font-semibold flex items-center gap-1"
-                    title="UPI ID कॉपी करें"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>{copiedUpi ? "कॉपी हो गया ✓" : "कॉपी"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Mobile 1-Click Pay App Deep Link */}
-              <a
-                href={`upi://pay?pa=${adminUpi}&pn=${encodeURIComponent(adminName)}&am=${totalPayableAmount}&cu=INR`}
-                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition active-press"
-              >
-                <span>📱 PhonePe / GPay से सीधे ₹{totalPayableAmount} भेजें</span>
-              </a>
-            </div>
-
-            {/* Upload Screenshot (Only Screenshot Required!) */}
-            <form onSubmit={handleSubmitDepositScreenshot} className="space-y-4">
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">
-                  भुगतान का स्क्रीनशॉट चुनें (फ़ोटो/स्क्रीनशॉट) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  required
-                  onChange={handleDepositFile}
-                  className="w-full text-xs text-slate-500 file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 transition cursor-pointer"
-                />
-
-                {depositScreenshot && (
-                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
-                    <img
-                      src={depositScreenshot}
-                      alt="Deposit Proof Preview"
-                      className="w-14 h-14 rounded-lg object-cover border border-emerald-300 shrink-0"
-                    />
-                    <div className="text-xs text-emerald-800 font-bold">
-                      ✓ स्क्रीनशॉट तैयार है
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 24-Hour Auto-Approval Reassurance */}
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs flex items-start gap-2">
-                <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span className="leading-snug">
-                  स्क्रीनशॉट दर्ज होते ही आपका अनुरोध सुरक्षित हो जाएगा। एडमिन द्वारा तुरंत, या <b>24 घंटे में स्वतः (Auto-Approve)</b> आपके खाते में मूल अंशदान ₹{monthlyDepositAmount} जमा दर्ज हो जाएगा।
-                </span>
-              </div>
-
-              <button
-                type="submit"
-                disabled={!depositScreenshot || submittingDeposit}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-lg shadow-emerald-600/25 transition disabled:opacity-50 active-press"
-              >
-                {submittingDeposit ? (
-                  <span>सबमिट हो रहा है...</span>
-                ) : (
-                  <>
-                    <Upload className="w-4 h-4" />
-                    <span>₹{totalPayableAmount} जमा स्क्रीनशॉट सबमिट करें</span>
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Direct UPI Loan Repayment Modal */}
-      {showRepayModal && activeLoan && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl space-y-5 animate-scale-in glass-panel my-8 border border-slate-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-                  <QrCode className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-black text-slate-900 text-base">लोन चुकता भुगतान</h4>
-                  <p className="text-[11px] text-slate-500">कुल देय राशि: ₹{activeLoan.total_payable}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowRepayModal(false)}
-                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* QR Card */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-3">
-              <div className="inline-block p-2.5 bg-white rounded-2xl border border-slate-200 shadow-sm">
-                <img
-                  src={
-                    systemSettings?.admin_qr_code ||
-                    `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
-                      `upi://pay?pa=${adminUpi}&pn=${adminName}&am=${activeLoan.total_payable}&cu=INR`
-                    )}`
-                  }
-                  alt="Admin Payment QR Code"
-                  className="w-48 h-48 mx-auto object-contain rounded-xl"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-                  एडमिन UPI ID
-                </span>
-                <div className="flex items-center justify-center gap-2">
-                  <span className="font-mono font-bold text-slate-800 text-sm">{adminUpi}</span>
-                  <button
-                    onClick={handleCopyUpi}
-                    className="p-1 rounded-lg hover:bg-slate-200 text-slate-500 transition text-xs font-semibold flex items-center gap-1"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>{copiedUpi ? "कॉपी हो गया ✓" : "कॉपी"}</span>
-                  </button>
-                </div>
-              </div>
-
-              <a
-                href={`upi://pay?pa=${adminUpi}&pn=${encodeURIComponent(adminName)}&am=${activeLoan.total_payable}&cu=INR`}
-                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-bold text-xs shadow-md shadow-indigo-500/20 transition active-press"
-              >
-                <span>📱 PhonePe / GPay से सीधे ₹{activeLoan.total_payable} भेजें</span>
-              </a>
-            </div>
-
-            {/* Upload Screenshot */}
-            <form onSubmit={handleSubmitRepayScreenshot} className="space-y-4">
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">
-                  भुगतान का स्क्रीनशॉट अपलोड करें <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  required
-                  onChange={handleRepayFile}
-                  className="w-full text-xs text-slate-500 file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 transition cursor-pointer"
-                />
-
-                {repayScreenshot && (
-                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
-                    <img
-                      src={repayScreenshot}
-                      alt="Repay Proof Preview"
-                      className="w-14 h-14 rounded-lg object-cover border border-emerald-300 shrink-0"
-                    />
-                    <div className="text-xs text-emerald-800 font-bold">
-                      ✓ स्क्रीनशॉट तैयार है
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs flex items-start gap-2">
-                <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span className="leading-snug">
-                  स्क्रीनशॉट सबमिट करने के बाद <b>24 घंटे में यह अपने आप (Auto-Approve)</b> लोन चुकता के रूप में दर्ज हो जाएगा।
-                </span>
-              </div>
-
-              <button
-                type="submit"
-                disabled={!repayScreenshot || submittingRepay}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-lg shadow-emerald-600/25 transition disabled:opacity-50 active-press"
-              >
-                {submittingRepay ? (
-                  <span>सबमिट हो रहा है...</span>
-                ) : (
-                  <>
-                    <Upload className="w-4 h-4" />
-                    <span>लोन चुकता स्क्रीनशॉट सबमिट करें</span>
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Screenshot Zoom Modal */}
       {previewScreenshot && (

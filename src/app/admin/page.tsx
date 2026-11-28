@@ -42,6 +42,8 @@ import {
   QrCode,
   Clock,
   ExternalLink,
+  Share2,
+  Sparkles,
 } from "lucide-react";
 import { Member, Contribution, Loan, SystemSettings } from "../../lib/types";
 import { compressImage } from "../../lib/compress";
@@ -165,6 +167,12 @@ function AdminPageContent() {
   const [adminQrCodeInput, setAdminQrCodeInput] = useState("");
   const [savingUpiSettings, setSavingUpiSettings] = useState(false);
   const [upiSettingsMsg, setUpiSettingsMsg] = useState<string | null>(null);
+
+  // Dynamic UPI WhatsApp QR Sharing State
+  const [waShareMemberId, setWaShareMemberId] = useState<string>("");
+  const [waShareAmount, setWaShareAmount] = useState<number>(103);
+  const [waShareNote, setWaShareNote] = useState<string>("मासिक अंशदान बचत");
+  const [copiedQrLink, setCopiedQrLink] = useState(false);
 
   // Monthly Contribution Customization State
   const [monthlyAmountInput, setMonthlyAmountInput] = useState<number>(100);
@@ -395,6 +403,54 @@ function AdminPageContent() {
     } catch {
       alert("QR कोड लोड करने में विफल।");
     }
+  };
+
+  // WhatsApp QR Share for specific member
+  const sendMemberWhatsAppQr = (m: Member, customAmount?: number, customNote?: string) => {
+    const monthlyBase = settings.monthly_contribution_amount || 100;
+    const fee = settings.platform_fee !== undefined ? settings.platform_fee : 3;
+    const amount = customAmount !== undefined ? customAmount : (monthlyBase + fee);
+    const note = customNote || `DFI अंशदान - ${m.name}`;
+    const upiId = adminUpiInput || "sky140052@okaxis";
+    const upiName = adminUpiNameInput || "DFI इमरजेंसी सेवा";
+
+    const upiIntent = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${amount}&cu=INR&tn=${encodeURIComponent(note)}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(upiIntent)}`;
+
+    const msg = `नमस्ते ${m.name} जी!\nDFI इमरजेंसी सेवा ग्रुप - आपका ₹${amount} का मासिक बचत अंशदान जमा करने हेतु कृपया नीचे दिए गए लिंक या QR कोड से भुगतान करें:\n\n📱 1-क्लिक UPI लिंक (PhonePe / GPay / Paytm):\n${upiIntent}\n\n🖼️ सीधे स्कैन करने हेतु QR कोड लिंक:\n${qrUrl}\n\n🌐 अथवा आधिकारिक पोर्टल से पे करें:\n${payLink || "https://bbcc-grup.onrender.com/pay"}\n\n(गेटवे द्वारा स्वतः तुरंत रसीद व रिकॉर्ड अपडेट हो जाएगा)`;
+
+    let waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+    if (m.mobile) {
+      const cleanMobile = m.mobile.replace(/\D/g, "");
+      if (cleanMobile.length === 10) {
+        waUrl = `https://api.whatsapp.com/send?phone=91${cleanMobile}&text=${encodeURIComponent(msg)}`;
+      }
+    }
+    window.open(waUrl, "_blank");
+  };
+
+  // WhatsApp QR Share for custom input
+  const handleShareCustomWhatsAppQr = () => {
+    const selectedMember = members.find((m) => m._id === waShareMemberId);
+    const memberName = selectedMember ? selectedMember.name : "सम्मानित सदस्य";
+    const amount = Number(waShareAmount) || 103;
+    const note = waShareNote.trim() || "DFI अंशदान";
+    const upiId = adminUpiInput || "sky140052@okaxis";
+    const upiName = adminUpiNameInput || "DFI इमरजेंसी सेवा";
+
+    const upiIntent = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${amount}&cu=INR&tn=${encodeURIComponent(note)}`;
+    const dynamicQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(upiIntent)}`;
+
+    const msg = `नमस्ते ${memberName} जी!\nDFI इमरजेंसी सेवा ग्रुप की ओर से भुगतान अनुरोध:\n\n💰 देय राशि: ₹${amount}\n📝 विवरण: ${note}\n\n📱 1-क्लिक UPI लिंक (PhonePe / GPay / Paytm):\n${upiIntent}\n\n🖼️ सीधे स्कैन करने हेतु QR कोड लिंक:\n${dynamicQrUrl}\n\n🌐 अथवा ऑनलाइन पोर्टल से पे करें:\n${payLink || "https://bbcc-grup.onrender.com/pay"}\n\n(भुगतान के बाद गेटवे स्वतः रसीद जनरेट कर देगा)`;
+
+    let waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+    if (selectedMember && selectedMember.mobile) {
+      const cleanMobile = selectedMember.mobile.replace(/\D/g, "");
+      if (cleanMobile.length === 10) {
+        waUrl = `https://api.whatsapp.com/send?phone=91${cleanMobile}&text=${encodeURIComponent(msg)}`;
+      }
+    }
+    window.open(waUrl, "_blank");
   };
 
   // Save Google 1-Tap OAuth Client ID
@@ -1421,6 +1477,146 @@ function AdminPageContent() {
               </form>
             </div>
 
+            {/* WhatsApp Dynamic Amount QR Code Generator & Share */}
+            <div className="p-6 rounded-3xl bg-gradient-to-br from-emerald-50 via-teal-50 to-green-50 border-2 border-emerald-300 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold">
+                    <Send className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="text-xs font-black uppercase tracking-wider text-emerald-900 block">
+                      WhatsApp डायनामिक QR व पेमेंट लिंक शेयर
+                    </span>
+                    <span className="text-[10px] text-emerald-700 font-semibold">
+                      सदस्य का नाम व रकम डालकर तुरंत WhatsApp पर QR कोड भेजें
+                    </span>
+                  </div>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                  Dynamic UPI QR
+                </span>
+              </div>
+
+              {/* Form Controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    सदस्य चुनें (वैकल्पिक)
+                  </label>
+                  <select
+                    value={waShareMemberId}
+                    onChange={(e) => {
+                      const mid = e.target.value;
+                      setWaShareMemberId(mid);
+                      const m = members.find((x) => x._id === mid);
+                      if (m) {
+                        setWaShareNote(`DFI अंशदान - ${m.name}`);
+                      } else {
+                        setWaShareNote("मासिक अंशदान बचत");
+                      }
+                    }}
+                    className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  >
+                    <option value="">-- सभी सदस्य / सामान्य --</option>
+                    {members.map((m) => (
+                      <option key={m._id} value={m._id}>
+                        {m.name} {m.mobile ? `(${m.mobile})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    राशि (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={waShareAmount}
+                    onChange={(e) => setWaShareAmount(Number(e.target.value))}
+                    placeholder="103"
+                    className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    उद्देश्य / नोट
+                  </label>
+                  <input
+                    type="text"
+                    value={waShareNote}
+                    onChange={(e) => setWaShareNote(e.target.value)}
+                    placeholder="मासिक अंशदान बचत"
+                    className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {/* Dynamic QR Live Preview & Action Buttons */}
+              <div className="p-4 rounded-2xl bg-white border border-emerald-200 flex flex-col sm:flex-row items-center gap-4">
+                <div className="p-2 bg-slate-50 rounded-xl border border-emerald-100 text-center shrink-0">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
+                      `upi://pay?pa=${adminUpiInput || "sky140052@okaxis"}&pn=${encodeURIComponent(
+                        adminUpiNameInput || "DFI"
+                      )}&am=${waShareAmount}&cu=INR&tn=${encodeURIComponent(waShareNote || "DFI")}`
+                    )}`}
+                    alt="WhatsApp Dynamic QR"
+                    className="w-28 h-28 object-contain mx-auto rounded-lg"
+                  />
+                  <span className="text-[10px] font-black text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full mt-1.5 inline-block">
+                    ₹{waShareAmount} फिक्स QR
+                  </span>
+                </div>
+
+                <div className="flex-1 space-y-2.5 text-center sm:text-left w-full">
+                  <div>
+                    <h5 className="text-xs font-black text-slate-900">
+                      {members.find((m) => m._id === waShareMemberId)?.name
+                        ? `${members.find((m) => m._id === waShareMemberId)?.name} जी हेतु ₹${waShareAmount} का QR तैयार है`
+                        : `₹${waShareAmount} का डायनामिक QR कोड तैयार है`}
+                    </h5>
+                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                      WhatsApp पर भेजने पर सदस्य को 1-क्लिक UPI लिंक एवं QR कोड लिंक दोनों प्राप्त होंगे। सदस्य बिना कोई UTR डाले सीधे पे कर सकेंगे।
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleShareCustomWhatsAppQr}
+                      className="flex-1 min-w-[170px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition active:scale-95"
+                    >
+                      <Send className="w-4 h-4" />
+                      <span>WhatsApp पर ₹{waShareAmount} का QR भेजें</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const upiIntent = `upi://pay?pa=${encodeURIComponent(
+                          adminUpiInput || "sky140052@okaxis"
+                        )}&pn=${encodeURIComponent(
+                          adminUpiNameInput || "DFI"
+                        )}&am=${waShareAmount}&cu=INR&tn=${encodeURIComponent(waShareNote || "DFI")}`;
+                        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(upiIntent)}`;
+                        navigator.clipboard.writeText(qrUrl);
+                        setCopiedQrLink(true);
+                        setTimeout(() => setCopiedQrLink(false), 2000);
+                      }}
+                      className="py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition"
+                      title="QR कोड इमेज का लिंक कॉपी करें"
+                    >
+                      {copiedQrLink ? "✓ कॉपी हो गया" : "QR लिंक कॉपी"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             {/* Google 1-Tap & Google Sign-In Settings */}
             <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
@@ -1860,7 +2056,7 @@ function AdminPageContent() {
                 </span>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                यह लिंक WhatsApp पर सदस्यों को भेजें। सदस्य इस लिंक को खोलकर अपना नाम चुनेंगे, एडमिन UPI/QR कोड पर <b>₹{(settings.monthly_contribution_amount || 100) + (settings.platform_fee !== undefined ? settings.platform_fee : 3)} (मूल अंशदान ₹{settings.monthly_contribution_amount || 100} {(settings.platform_fee !== undefined ? settings.platform_fee : 3) > 0 ? `+ ₹${settings.platform_fee !== undefined ? settings.platform_fee : 3} मेंटेनेंस शुल्क` : "• शुल्क मुफ़्त"})</b> या <b>लोन किश्त</b> का भुगतान करेंगे और स्क्रीनशॉट अपलोड करेंगे। (एडमिन बिना ही 24 घंटे में स्वतः स्वीकृत):
+                यह लिंक WhatsApp पर सदस्यों को भेजें। सदस्य इस लिंक को खोलकर अपना नाम चुनेंगे, और सीधे 1-क्लिक ऑटोमैटिक गेटवे द्वारा <b>₹{(settings.monthly_contribution_amount || 100) + (settings.platform_fee !== undefined ? settings.platform_fee : 3)} (मूल अंशदान ₹{settings.monthly_contribution_amount || 100} {(settings.platform_fee !== undefined ? settings.platform_fee : 3) > 0 ? `+ ₹${settings.platform_fee !== undefined ? settings.platform_fee : 3} मेंटेनेंस शुल्क` : "• शुल्क मुफ़्त"})</b> या <b>लोन किश्त</b> का भुगतान करेंगे (Zero Screenshot • 100% सुरक्षित):
               </p>
               <div className="p-3 bg-white border border-emerald-200 rounded-xl text-xs font-mono font-bold text-slate-800 break-all select-all">
                 {payLink || "https://your-site/pay"}
@@ -1880,7 +2076,7 @@ function AdminPageContent() {
                     const fee = settings.platform_fee !== undefined ? settings.platform_fee : 3;
                     const totalPay = monthlyBase + fee;
                     const feeLabel = fee === 0 ? "शुल्क मुफ़्त" : `+₹${fee} मेंटेनेंस शुल्क`;
-                    const msg = `नमस्ते! DFI इमरजेंसी सेवा ग्रुप - मासिक अंशदान ₹${totalPay} (मूल बचत ₹${monthlyBase} • ${feeLabel}) अथवा लोन किश्त जमा करने हेतु कृपया नीचे दिए गए लिंक पर क्लिक करें और स्क्रीनशॉट अपलोड करें:\n${payLink}`;
+                    const msg = `नमस्ते! DFI इमरजेंसी सेवा ग्रुप - मासिक अंशदान ₹${totalPay} (मूल बचत ₹${monthlyBase} • ${feeLabel}) अथवा लोन किश्त जमा करने हेतु कृपया नीचे दिए गए लिंक पर क्लिक करें और सीधे 1-क्लिक में ऑनलाइन पे करें:\n${payLink}`;
                     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, "_blank");
                   }}
                   className="flex-1 min-w-[140px] flex items-center justify-center gap-2 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-sm transition"
@@ -2306,6 +2502,15 @@ function AdminPageContent() {
                             <span>जमा मार्क</span>
                           </button>
                           <button
+                            type="button"
+                            onClick={() => sendMemberWhatsAppQr(m)}
+                            title="WhatsApp पर ₹103 का QR व पेमेंट लिंक भेजें"
+                            className="p-1.5 px-2 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-100 flex items-center gap-1 font-bold text-xs border border-teal-200 transition"
+                          >
+                            <Send className="w-3.5 h-3.5 text-teal-600" />
+                            <span>QR भेजें</span>
+                          </button>
+                          <button
                             onClick={() => setViewMember(m)}
                             className="p-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
                           >
@@ -2371,6 +2576,15 @@ function AdminPageContent() {
                         >
                           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                           <span>जमा मार्क</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => sendMemberWhatsAppQr(m)}
+                          className="py-1 px-2 rounded-xl bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 active:scale-95 flex items-center gap-1 font-bold text-[10px]"
+                          title="WhatsApp पर QR कोड भेजें"
+                        >
+                          <Send className="w-3 h-3 text-teal-600" />
+                          <span>QR</span>
                         </button>
                         <button
                           type="button"
@@ -3052,7 +3266,21 @@ function AdminPageContent() {
                             </button>
                           </div>
                         ) : (
-                          <span className="text-slate-400 text-xs">अदायगी प्रतीक्षित</span>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span className="text-slate-400 text-xs">सक्रिय लोन</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const m = members.find((x) => x._id === l.member_id) || { name: l.member_name, mobile: (l as any).member_mobile };
+                                sendMemberWhatsAppQr(m as any, l.total_payable || l.requested_amount, `DFI लोन चुकता अदायगी - ${l.member_name}`);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 text-xs font-bold transition"
+                              title="WhatsApp पर लोन अदायगी QR कोड भेजें"
+                            >
+                              <Send className="w-3 h-3 text-teal-600" />
+                              <span>QR भेजें</span>
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -3201,7 +3429,23 @@ function AdminPageContent() {
                           पुनः स्वीकारें
                         </button>
                       </div>
-                    ) : null}
+                    ) : (
+                      <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
+                        <span className="text-[11px] text-slate-500 font-semibold">सक्रिय लोन बकाया</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const m = members.find((x) => x._id === l.member_id) || { name: l.member_name, mobile: (l as any).member_mobile };
+                            sendMemberWhatsAppQr(m as any, l.total_payable || l.requested_amount, `DFI लोन चुकता अदायगी - ${l.member_name}`);
+                          }}
+                          className="py-1 px-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold transition flex items-center gap-1 active:scale-95"
+                          title="WhatsApp पर लोन अदायगी QR कोड भेजें"
+                        >
+                          <Send className="w-3 h-3 text-teal-600" />
+                          <span>QR भेजें</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))
               )}
