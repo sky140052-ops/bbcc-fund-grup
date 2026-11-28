@@ -3224,30 +3224,53 @@ function AdminPageContent() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-400 uppercase font-bold text-[11px]">
-                    <th className="py-3 px-4">सदस्य</th>
-                    <th className="py-3 px-4">आवेदन राशि</th>
-                    <th className="py-3 px-4">10% फीस</th>
-                    <th className="py-3 px-4">भेजने योग्य राशि (90%)</th>
-                    <th className="py-3 px-4">UPI / भुगतान नंबर</th>
-                    <th className="py-3 px-4">स्थिति</th>
-                    <th className="py-3 px-4">स्क्रीनशॉट प्रमाण</th>
-                    <th className="py-3 px-4 text-right">कार्रवाई</th>
+                    <th className="py-3 px-3">सदस्य</th>
+                    <th className="py-3 px-3">आवेदन राशि</th>
+                    <th className="py-3 px-3">5% फीस</th>
+                    <th className="py-3 px-3">भेजने योग्य (95%)</th>
+                    <th className="py-3 px-3">वापसी प्लान व किश्त</th>
+                    <th className="py-3 px-3">UPI / भुगतान नंबर</th>
+                    <th className="py-3 px-3">स्थिति</th>
+                    <th className="py-3 px-3">प्रमाण व PDF</th>
+                    <th className="py-3 px-3 text-right">कार्रवाई</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {loans.map((l) => (
                     <tr key={l._id}>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-3">
                         <p className="font-bold text-slate-900">{l.member_name}</p>
                         <p className="text-[10px] text-slate-400">{l.member_mobile}</p>
                       </td>
-                      <td className="py-3 px-4 font-black text-slate-900">₹{l.requested_amount}</td>
-                      <td className="py-3 px-4 font-bold text-rose-600">-₹{l.processing_fee_amount}</td>
-                      <td className="py-3 px-4 font-black text-emerald-600 text-sm">₹{l.disbursed_amount}</td>
-                      <td className="py-3 px-4 text-[11px] font-mono">
+                      <td className="py-3 px-3 font-black text-slate-900">₹{l.requested_amount}</td>
+                      <td className="py-3 px-3 font-bold text-rose-600">-₹{l.processing_fee_amount}</td>
+                      <td className="py-3 px-3 font-black text-emerald-600 text-sm">₹{l.disbursed_amount}</td>
+                      <td className="py-3 px-3">
+                        {l.repayment_plan_type === "installment" ? (
+                          <div className="space-y-0.5">
+                            <span className="font-bold text-blue-700 block text-xs">
+                              {l.installment_months || 6} माह किश्त
+                            </span>
+                            <span className="text-[10px] text-slate-600 block">
+                              ₹{l.monthly_installment_amount || Math.round((l.total_payable || l.requested_amount) / (l.installment_months || 6))}/माह (2% p.m.)
+                            </span>
+                            {l.status === "disbursed" && (
+                              <span className="text-[9px] font-bold text-emerald-600 block">
+                                {l.installments_paid_count || 0}/{l.installment_months || 6} किश्त जमा
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <span className="font-bold text-slate-800 block text-xs">एकमुश्त वापसी</span>
+                            <span className="text-[10px] text-emerald-600 block">1 माह में 0% ब्याज छूट</span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-[11px] font-mono">
                         {l.member_upi || l.member_wallet || "—"}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-3">
                         {l.status === "repaid" ? (
                           <div className="space-y-0.5">
                             <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
@@ -3472,13 +3495,23 @@ function AdminPageContent() {
                         <span className="font-bold text-slate-900 text-xs">₹{l.requested_amount}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 block">10% फीस</span>
+                        <span className="text-[10px] text-slate-400 block">5% फीस</span>
                         <span className="font-bold text-rose-600 text-xs">-₹{l.processing_fee_amount}</span>
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block">भेजने योग्य</span>
                         <span className="font-black text-emerald-600 text-xs">₹{l.disbursed_amount}</span>
                       </div>
+                    </div>
+
+                    {/* Repayment Plan Info on Mobile */}
+                    <div className="p-2 bg-blue-50/70 rounded-xl border border-blue-200/60 flex items-center justify-between text-[11px]">
+                      <span className="text-slate-600 font-medium">वापसी प्लान:</span>
+                      <span className="font-bold text-blue-800">
+                        {l.repayment_plan_type === "installment"
+                          ? `${l.installment_months || 6} माह किश्त (₹${l.monthly_installment_amount || 0}/माह)`
+                          : "एकमुश्त (1 माह 0% ब्याज)"}
+                      </span>
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-slate-600">
@@ -3642,14 +3675,34 @@ function AdminPageContent() {
               </button>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
               <p><b>सदस्य:</b> {disburseModalLoan.member_name} ({disburseModalLoan.member_mobile})</p>
               <p><b>UPI / PhonePe:</b> {disburseModalLoan.member_upi || disburseModalLoan.member_wallet || "—"}</p>
               <p><b>कुल आवेदन:</b> ₹{disburseModalLoan.requested_amount}</p>
-              <p className="text-rose-600"><b>10% प्रोसेसिंग फीस:</b> -₹{disburseModalLoan.processing_fee_amount}</p>
+              <p className="text-rose-600"><b>5% प्रोसेसिंग फीस:</b> -₹{disburseModalLoan.processing_fee_amount}</p>
               <p className="text-emerald-700 font-bold text-sm">
                 <b>सदस्य को भेजने योग्य शुद्ध राशि:</b> ₹{disburseModalLoan.disbursed_amount}
               </p>
+
+              {/* Repayment Plan Info */}
+              <div className="pt-2 border-t border-slate-200/80 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">चयनित वापसी प्लान:</span>
+                  <span className="font-bold text-blue-700">
+                    {disburseModalLoan.repayment_plan_type === "installment"
+                      ? `मासिक किश्त (${disburseModalLoan.installment_months || 6} माह • 2% p.m.)`
+                      : "एकमुश्त (1 माह 0% ब्याज)"}
+                  </span>
+                </div>
+                {disburseModalLoan.repayment_plan_type === "installment" && (
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-500">मासिक किश्त (EMI):</span>
+                    <span className="font-black text-slate-800">
+                      ₹{disburseModalLoan.monthly_installment_amount || Math.round((disburseModalLoan.total_payable || disburseModalLoan.requested_amount) / (disburseModalLoan.installment_months || 6))} / माह
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
 
             {disburseMsg && (

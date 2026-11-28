@@ -467,8 +467,12 @@ export async function PUT(req: NextRequest) {
 
       // New installment count if installment
       let newInstallmentsPaid = loan.installments_paid_count || 0;
-      if (loan.repayment_plan_type === "installment" && calc.monthlyEmi) {
-        newInstallmentsPaid = Math.min(calc.totalInstallments || 6, Math.floor(newTotalRepaid / calc.monthlyEmi));
+      if (loan.repayment_plan_type === "installment") {
+        if (paymentType === "installment") {
+          newInstallmentsPaid = Math.min(calc.totalInstallments || 6, (loan.installments_paid_count || 0) + 1);
+        } else if (calc.monthlyEmi) {
+          newInstallmentsPaid = Math.min(calc.totalInstallments || 6, Math.max((loan.installments_paid_count || 0), Math.floor(newTotalRepaid / calc.monthlyEmi)));
+        }
       }
 
       // Is it fully closed?

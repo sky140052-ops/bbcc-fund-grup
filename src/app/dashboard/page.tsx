@@ -74,6 +74,8 @@ function MemberDashboardContent() {
   const [myLoans, setMyLoans] = useState<Loan[]>([]);
   const [activeLoan, setActiveLoan] = useState<any>(null);
   const [loanAmountInput, setLoanAmountInput] = useState("");
+  const [loanPlanType, setLoanPlanType] = useState<"onetime" | "installment">("installment");
+  const [loanInstallmentMonths, setLoanInstallmentMonths] = useState<number>(6);
   const [loanReasonInput, setLoanReasonInput] = useState("");
   const [submittingLoan, setSubmittingLoan] = useState(false);
   const [loanMsg, setLoanMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -203,6 +205,8 @@ function MemberDashboardContent() {
         body: JSON.stringify({
           amount,
           reason: loanReasonInput || "आपातकालीन वित्तीय आवश्यकता",
+          repayment_plan_type: loanPlanType,
+          installment_months: loanPlanType === "installment" ? loanInstallmentMonths : undefined,
         }),
       });
 
@@ -973,18 +977,17 @@ function MemberDashboardContent() {
             );
           })() : (
             /* Loan Application Form */
-            <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200/80 shadow-xs space-y-2.5">
+            <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200/80 shadow-xs space-y-3">
               <div>
                 <h3 className="text-xs sm:text-sm font-black text-slate-900">लोन के लिए आवेदन करें</h3>
                 <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
-                  आपकी कुल जमा राशि ₹{myTotalDeposited} है एवं कुल कम्युनिटी फंड ₹{communityPoolTotal} है। आप अधिकतम <b>कम्युनिटी फंड (₹{maxLoanEligible})</b> तक
-                  लोन ले सकते हैं।
+                  आपकी कुल जमा राशि ₹{myTotalDeposited} है एवं कुल कम्युनिटी फंड ₹{communityPoolTotal} है। आप अधिकतम <b>कम्युनिटी फंड (₹{maxLoanEligible})</b> तक लोन ले सकते हैं।
                 </p>
               </div>
 
               {loanMsg && (
                 <div
-                  className={`p-2 rounded-xl text-xs font-bold ${
+                  className={`p-2.5 rounded-xl text-xs font-bold ${
                     loanMsg.type === "success"
                       ? "bg-emerald-50 border border-emerald-200 text-emerald-800"
                       : "bg-rose-50 border border-rose-200 text-rose-800"
@@ -998,19 +1001,21 @@ function MemberDashboardContent() {
               <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[10px] space-y-0.5 font-medium">
                 <p className="font-bold flex items-center gap-1 text-slate-800">
                   <AlertCircle className="w-3 h-3 text-amber-700 shrink-0" />
-                  <span>लोन नियम एवं शर्तें:</span>
+                  <span>लोन नियम एवं सुलभ वापसी विकल्प:</span>
                 </p>
                 <ul className="list-disc list-inside space-y-0.5 text-slate-700 text-[9px]">
-                  <li>लोन राशि पर <b>1% प्रति माह</b> का ब्याज लगेगा (हर महीने की 10 तारीख को गणना)।</li>
-                  <li>लोन में से <b>5% शुल्क</b> कटेगा, और <b>95% राशि</b> भेजी जाएगी।</li>
+                  <li><b>विकल्प 1: मासिक किश्त (EMI):</b> 2 से 6 माह में 2% प्रतिमाह की समान किश्तों में चुकाएं (प्री-क्लोजर पर ब्याज छूट)।</li>
+                  <li><b>विकल्प 2: एकमुश्त (One-time):</b> 1 माह (30 दिन) के अंदर पूरा पैसा लौटाने पर <b>0% ब्याज (फ्री)</b>। 1 माह बाद 1% प्रतिमाह।</li>
+                  <li>लोन स्वीकृति पर <b>5% संस्था शुल्क</b> कटेगा, और <b>95% राशि</b> सीधे आपके UPI/खाते में भेजी जाएगी।</li>
                 </ul>
               </div>
 
-              <form onSubmit={handleApplyLoan} className="space-y-2.5">
+              <form onSubmit={handleApplyLoan} className="space-y-3">
+                {/* 1. Loan Amount */}
                 <div>
                   <div className="flex justify-between items-center mb-1">
-                    <label className="text-[9px] font-bold text-slate-700 uppercase tracking-wider">
-                      आवश्यक लोन राशि (₹)
+                    <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">
+                      आवश्यक लोन राशि (₹) *
                     </label>
                     {maxLoanEligible > 0 && (
                       <button
@@ -1034,47 +1039,161 @@ function MemberDashboardContent() {
                   />
                 </div>
 
-                {/* Live Breakdown Preview */}
-                {Number(loanAmountInput) > 0 && (
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">कुल आवेदन राशि:</span>
-                      <span className="font-bold text-slate-800">₹{Number(loanAmountInput)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">5% प्रोसेसिंग शुल्क (कटौती):</span>
-                      <span className="font-bold text-rose-600">
-                        -₹{Math.round(Number(loanAmountInput) * 0.05)}
+                {/* 2. Repayment Plan Selector: Installment vs One-time */}
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider">
+                    लोन वापसी का प्रकार (Repayment Plan) *
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setLoanPlanType("installment")}
+                      className={`p-2.5 rounded-xl border text-left transition ${
+                        loanPlanType === "installment"
+                          ? "bg-emerald-50 border-emerald-500 text-emerald-950 shadow-xs ring-1 ring-emerald-500"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-0.5">
+                        <span className="font-bold text-xs text-slate-900">1. मासिक किश्त (EMI)</span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-800">
+                          2% प्रति माह
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 leading-tight">
+                        2 से 6 माह में आसान किश्तों में चुकाएं। समय पूर्व चुकता करने पर ब्याज छूट।
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setLoanPlanType("onetime")}
+                      className={`p-2.5 rounded-xl border text-left transition ${
+                        loanPlanType === "onetime"
+                          ? "bg-blue-50 border-blue-500 text-blue-950 shadow-xs ring-1 ring-blue-500"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-0.5">
+                        <span className="font-bold text-xs text-slate-900">2. एकमुश्त वापसी</span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-blue-100 text-blue-800">
+                          1 माह में 0% ब्याज
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 leading-tight">
+                        1 माह (30 दिन) में पूरा पैसा लौटाने पर ₹0 ब्याज। 1 माह बाद 1% p.m.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Installment Months Selector (2, 3, 4, 5, 6 months) */}
+                {loanPlanType === "installment" && (
+                  <div className="p-3 bg-slate-50 rounded-xl border border-emerald-200 space-y-1.5">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[11px] font-bold text-slate-700">
+                        किश्त अवधि चुनें (Tenure):
+                      </span>
+                      <span className="text-[11px] font-bold text-emerald-700">
+                        {loanInstallmentMonths} महीने की किश्त
                       </span>
                     </div>
-                    <div className="flex justify-between pt-1 border-t border-slate-200">
-                      <span className="font-bold text-slate-800">
-                        आपके UPI/खाते में भेजे जाने वाली शुद्ध राशि (95%):
-                      </span>
-                      <span className="font-black text-emerald-600 text-sm">
-                        ₹{Math.round(Number(loanAmountInput) * 0.95)}
-                      </span>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[2, 3, 4, 5, 6].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setLoanInstallmentMonths(m)}
+                          className={`py-2 px-1 rounded-xl text-xs font-black transition border text-center ${
+                            loanInstallmentMonths === m
+                              ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          {m} माह
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}
 
+                {/* 4. Live Breakdown Preview */}
+                {Number(loanAmountInput) > 0 && (() => {
+                  const reqNum = Number(loanAmountInput);
+                  const processingFee = Math.round(reqNum * 0.05);
+                  const netDisbursed = Math.max(0, reqNum - processingFee);
+                  const isInstallment = loanPlanType === "installment";
+                  const totalInterest = isInstallment ? Math.round(reqNum * 0.02 * loanInstallmentMonths) : 0;
+                  const totalPayable = reqNum + totalInterest;
+                  const monthlyEmi = isInstallment ? Math.round(totalPayable / loanInstallmentMonths) : totalPayable;
+
+                  return (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">कुल आवेदन राशि:</span>
+                        <span className="font-bold text-slate-800 font-mono">₹{reqNum}</span>
+                      </div>
+                      <div className="flex justify-between text-rose-600">
+                        <span>5% प्रोसेसिंग शुल्क (कटौती):</span>
+                        <span className="font-bold font-mono">-₹{processingFee}</span>
+                      </div>
+                      <div className="flex justify-between pt-1 border-t border-slate-200 text-emerald-700 font-bold">
+                        <span>आपके UPI/खाते में भेजी जाने वाली राशि (95%):</span>
+                        <span className="font-black text-sm font-mono">₹{netDisbursed}</span>
+                      </div>
+
+                      {isInstallment ? (
+                        <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-1 text-[11px] text-emerald-950">
+                          <div className="flex justify-between">
+                            <span className="text-slate-600">कुल ब्याज (2% x {loanInstallmentMonths} माह):</span>
+                            <span className="font-bold text-amber-700 font-mono">₹{totalInterest}</span>
+                          </div>
+                          <div className="flex justify-between font-bold">
+                            <span className="text-slate-800">कुल देय राशि:</span>
+                            <span className="font-mono text-slate-900">₹{totalPayable}</span>
+                          </div>
+                          <div className="flex justify-between pt-1 border-t border-emerald-200/80 font-black text-xs text-emerald-800">
+                            <span>मासिक किश्त (EMI):</span>
+                            <span className="font-mono text-sm text-emerald-700">₹{monthlyEmi} / माह ({loanInstallmentMonths} किश्तें)</span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 pt-0.5">
+                            ★ प्री-क्लोज सुविधा: किसी भी माह पूरा बकाया देकर खाता बंद करने पर केवल उसी माह तक का ब्याज लगेगा।
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="p-2 rounded-lg bg-blue-50 border border-blue-200 space-y-1 text-[11px] text-blue-950">
+                          <div className="flex justify-between font-bold">
+                            <span>1 माह (30 दिन) में वापसी राशि:</span>
+                            <span className="text-emerald-700 font-mono text-xs">₹{reqNum} (0% ब्याज छूट)</span>
+                          </div>
+                          <p className="text-[10px] text-slate-500">
+                            * 1 माह पूरा होने के बाद 1% प्रतिमाह ब्याज देय होगा।
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* 5. Reason Input */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
-                    लोन का कारण (Reason)
+                  <label className="block text-[10px] font-bold text-slate-700 mb-1 uppercase tracking-wider">
+                    लोन का कारण (Reason) *
                   </label>
                   <input
                     type="text"
+                    required
                     value={loanReasonInput}
                     onChange={(e) => setLoanReasonInput(e.target.value)}
-                    placeholder="उदा. चिकित्सा आवश्यकता, आवश्यक घरेलू खर्च"
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                    placeholder="उदा. आपातकालीन चिकित्सा, घरेलू आवश्यकता"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={submittingLoan || maxLoanEligible <= 0}
-                  className="w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-600/20 transition disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-2 py-3 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-600/20 transition disabled:opacity-50"
                 >
                   {submittingLoan ? "आवेदन भेजा जा रहा है..." : "लोन आवेदन सबमिट करें (Apply Loan)"}
                 </button>
