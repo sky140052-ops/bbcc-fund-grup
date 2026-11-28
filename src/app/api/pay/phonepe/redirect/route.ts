@@ -149,6 +149,7 @@ async function handleRedirect(req: NextRequest) {
 
           if (member?.email) {
             sendLoanRepaymentNotificationEmail({
+              loanId: loan._id,
               type: "approved",
               memberName: member.name,
               memberEmail: member.email,

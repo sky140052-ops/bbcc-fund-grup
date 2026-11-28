@@ -165,6 +165,7 @@ export async function POST(req: NextRequest) {
       });
 
       sendLoanRepaymentNotificationEmail({
+        loanId: loan._id,
         type: "approved",
         memberName: member.name,
         memberEmail: member.email,

@@ -122,3 +122,78 @@ export function calculateLoanDetails(loan: Loan, asOfDate: Date = new Date()): L
     };
   }
 }
+
+export interface InstallmentScheduleItem {
+  installmentNumber: number;
+  dueDate: string;
+  amount: number;
+  status: "paid" | "due" | "upcoming";
+  paidDate?: string;
+  paymentMode?: "gateway" | "direct_upi" | "cash";
+  note?: string;
+}
+
+/**
+ * Generates an installment-by-installment passbook schedule
+ */
+export function generateInstallmentSchedule(loan: Loan): InstallmentScheduleItem[] {
+  const calc = calculateLoanDetails(loan);
+  const startDate = loan.disbursed_at
+    ? new Date(loan.disbursed_at)
+    : loan.requested_at
+    ? new Date(loan.requested_at)
+    : new Date();
+
+  if (calc.planType !== "installment") {
+    const dueDate = new Date(startDate);
+    dueDate.setDate(dueDate.getDate() + 30);
+    const isPaid = loan.status === "repaid";
+    return [
+      {
+        installmentNumber: 1,
+        dueDate: dueDate.toLocaleDateString("hi-IN", { day: "numeric", month: "short", year: "numeric" }),
+        amount: calc.totalPayable,
+        status: isPaid ? "paid" : "due",
+        paidDate: loan.repaid_at
+          ? new Date(loan.repaid_at).toLocaleDateString("hi-IN", { day: "numeric", month: "short", year: "numeric" })
+          : undefined,
+        paymentMode: loan.repayments_history?.[0]?.payment_mode || (loan.repayment_razorpay_id ? "gateway" : "direct_upi"),
+        note: isPaid ? "पूर्ण एकमुश्त चुकता" : "30 दिन में 0% ब्याज",
+      },
+    ];
+  }
+
+  const totalInstallments = Math.max(2, Math.min(6, loan.installment_months || 6));
+  const emiAmount = calc.monthlyEmi || Math.round(calc.totalPayable / totalInstallments);
+  const history = Array.isArray(loan.repayments_history) ? loan.repayments_history : [];
+  const installmentsPaid = calc.installmentsPaid || 0;
+  const isLoanClosed = loan.status === "repaid";
+
+  const schedule: InstallmentScheduleItem[] = [];
+  for (let i = 1; i <= totalInstallments; i++) {
+    const due = new Date(startDate);
+    due.setMonth(due.getMonth() + i);
+    const formattedDue = due.toLocaleDateString("hi-IN", { day: "numeric", month: "short", year: "numeric" });
+
+    const isPaid = isLoanClosed || i <= installmentsPaid;
+    const historyItem = history[i - 1];
+
+    schedule.push({
+      installmentNumber: i,
+      dueDate: formattedDue,
+      amount: emiAmount,
+      status: isPaid ? "paid" : i === installmentsPaid + 1 ? "due" : "upcoming",
+      paidDate: historyItem?.date
+        ? new Date(historyItem.date).toLocaleDateString("hi-IN", { day: "numeric", month: "short", year: "numeric" })
+        : isPaid
+        ? loan.repaid_at
+          ? new Date(loan.repaid_at).toLocaleDateString("hi-IN", { day: "numeric", month: "short", year: "numeric" })
+          : undefined
+        : undefined,
+      paymentMode: historyItem?.payment_mode || (isPaid ? "gateway" : undefined),
+      note: historyItem?.note,
+    });
+  }
+
+  return schedule;
+}

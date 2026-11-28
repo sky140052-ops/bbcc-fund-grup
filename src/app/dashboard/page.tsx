@@ -31,10 +31,11 @@ import {
   Mail,
   Share2,
   Sparkles,
+  Calendar,
 } from "lucide-react";
 import { Member, Contribution, Loan, SystemSettings } from "../../lib/types";
 import { performLogout } from "../../lib/clientLogout";
-import { calculateLoanDetails } from "../../lib/loanCalculations";
+import { calculateLoanDetails, generateInstallmentSchedule } from "../../lib/loanCalculations";
 
 function MemberDashboardContent() {
   const router = useRouter();
@@ -861,6 +862,113 @@ function MemberDashboardContent() {
                     />
                   </div>
                 )}
+
+                {/* Official Documents Download Bar */}
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-100 flex-wrap">
+                  <a
+                    href={`/api/loans/document?loan_id=${activeLoan._id}&type=sanction`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs border border-blue-200 shadow-2xs transition active:scale-95"
+                    title="आधिकारिक लोन स्वीकृति एवं अनुबंध पत्र डाउनलोड करें"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-600" />
+                    <span>📄 लोन स्वीकृति पत्र (PDF)</span>
+                  </a>
+
+                  {activeLoan.status === "repaid" && (
+                    <a
+                      href={`/api/loans/document?loan_id=${activeLoan._id}&type=noc`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs border border-emerald-200 shadow-2xs transition active:scale-95"
+                      title="आधिकारिक लोन चुकता / बेबाकी प्रमाण पत्र (NOC) डाउनलोड करें"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>🏆 लोन बेबाकी प्रमाण पत्र (NOC)</span>
+                    </a>
+                  )}
+                </div>
+
+                {/* Interactive Installment Passbook & Payment Ledger */}
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                      <span>मासिक किश्त पासबुक (EMI Ledger)</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-medium">
+                      {calc.planType === "installment" ? `${calc.totalInstallments} माह प्लान` : "एकमुश्त"}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-slate-50/50">
+                    <table className="w-full text-left text-[11px]">
+                      <thead>
+                        <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-500 font-bold text-[10px]">
+                          <th className="py-2 px-2.5">किश्त</th>
+                          <th className="py-2 px-2.5">देय तिथि</th>
+                          <th className="py-2 px-2.5">किश्त राशि</th>
+                          <th className="py-2 px-2.5">स्थिति</th>
+                          <th className="py-2 px-2.5">जमा विवरण</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/60 bg-white">
+                        {generateInstallmentSchedule(activeLoan).map((item) => (
+                          <tr key={item.installmentNumber} className={item.status === "due" ? "bg-blue-50/40" : ""}>
+                            <td className="py-2 px-2.5 font-bold text-slate-800">
+                              #{item.installmentNumber}
+                            </td>
+                            <td className="py-2 px-2.5 font-medium text-slate-700 whitespace-nowrap">
+                              {item.dueDate}
+                            </td>
+                            <td className="py-2 px-2.5 font-black text-blue-700">
+                              ₹{item.amount}
+                            </td>
+                            <td className="py-2 px-2.5 whitespace-nowrap">
+                              {item.status === "paid" ? (
+                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>जमा (Paid)</span>
+                                </span>
+                              ) : item.status === "due" ? (
+                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold animate-pulse">
+                                  <Clock className="w-3 h-3 text-amber-600" />
+                                  <span>चालू किश्त</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-medium">
+                                  <span>आगामी</span>
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 text-[10px] text-slate-500 whitespace-nowrap">
+                              {item.status === "paid" ? (
+                                <div>
+                                  <span className="font-semibold text-emerald-700 block">
+                                    {item.paidDate || "सत्यापित"}
+                                  </span>
+                                  <span className="text-[9px] text-slate-400">
+                                    {item.paymentMode === "gateway" ? "ऑनलाइन गेटवे" : item.paymentMode === "cash" ? "नकद प्राप्त" : "डायरेक्ट UPI"}
+                                  </span>
+                                </div>
+                              ) : item.status === "due" ? (
+                                <Link
+                                  href="/pay?tab=loan_repay"
+                                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg bg-emerald-600 text-white font-bold text-[10px] hover:bg-emerald-700 transition"
+                                >
+                                  <span>⚡ पे करें</span>
+                                </Link>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             );
           })() : (
@@ -991,6 +1099,7 @@ function MemberDashboardContent() {
                       <th className="py-2.5 px-4">प्राप्त राशि (90%)</th>
                       <th className="py-2.5 px-4">स्थिति</th>
                       <th className="py-2.5 px-4">स्क्रीनशॉट प्रूफ</th>
+                      <th className="py-2.5 px-4">सर्टिफिकेट (PDF)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1034,6 +1143,34 @@ function MemberDashboardContent() {
                           ) : (
                             <span className="text-slate-400">—</span>
                           )}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {(l.status === "disbursed" || l.status === "repaid") && (
+                              <a
+                                href={`/api/loans/document?loan_id=${l._id}&type=sanction`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 text-[10px] font-bold"
+                                title="लोन स्वीकृति पत्र डाउनलोड करें"
+                              >
+                                <FileText className="w-3 h-3 text-blue-600" />
+                                <span>स्वीकृति</span>
+                              </a>
+                            )}
+                            {l.status === "repaid" && (
+                              <a
+                                href={`/api/loans/document?loan_id=${l._id}&type=noc`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[10px] font-bold"
+                                title="लोन बेबाकी प्रमाण पत्र (NOC) डाउनलोड करें"
+                              >
+                                <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                                <span>NOC</span>
+                              </a>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

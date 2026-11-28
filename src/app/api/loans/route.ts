@@ -55,6 +55,7 @@ export async function GET(req: NextRequest) {
           dbFindMemberById(l.member_id).then((m) => {
             if (m?.email) {
               sendLoanRepaymentNotificationEmail({
+                loanId: l._id,
                 type: "approved",
                 memberName: l.member_name,
                 memberEmail: m.email,
@@ -285,6 +286,7 @@ export async function PUT(req: NextRequest) {
 
       // Trigger Email Notification to Member with Disbursal Proof
       sendLoanDisbursalEmail({
+        loanId: loan._id,
         memberName: loan.member_name,
         memberEmail: memberObj?.email,
         requestedAmount: loan.requested_amount,
@@ -341,6 +343,7 @@ export async function PUT(req: NextRequest) {
 
       // Trigger Email Notification
       sendLoanRepaymentNotificationEmail({
+        loanId: loan._id,
         type: isAdmin ? "approved" : "pending",
         memberName: loan.member_name,
         memberEmail: memberObj?.email,
@@ -376,6 +379,7 @@ export async function PUT(req: NextRequest) {
       await dbUpdateLoan(loan_id, updates);
 
       sendLoanRepaymentNotificationEmail({
+        loanId: loan._id,
         type: "approved",
         memberName: loan.member_name,
         memberEmail: memberObj?.email,
@@ -409,6 +413,7 @@ export async function PUT(req: NextRequest) {
       await dbUpdateLoan(loan_id, updates);
 
       sendLoanRepaymentNotificationEmail({
+        loanId: loan._id,
         type: "rejected",
         memberName: loan.member_name,
         memberEmail: memberObj?.email,
@@ -497,6 +502,7 @@ export async function PUT(req: NextRequest) {
       // Trigger email receipt
       if (memberObj?.email) {
         sendLoanRepaymentNotificationEmail({
+          loanId: loan._id,
           type: "approved",
           memberName: loan.member_name,
           memberEmail: memberObj.email,

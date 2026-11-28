@@ -755,6 +755,7 @@ export async function sendLoanApplicationEmail(params: {
 
 // Loan Disbursal Notification (Broadcasts to Admin & ALL MEMBERS with Transfer Screenshot)
 export async function sendLoanDisbursalEmail(params: {
+  loanId?: string;
   memberName: string;
   memberEmail?: string;
   requestedAmount: number;
@@ -764,13 +765,23 @@ export async function sendLoanDisbursalEmail(params: {
   utr?: string;
   paymentScreenshot?: string;
 }) {
-  const { memberName, memberEmail, requestedAmount, disbursedAmount, processingFee, interestRate, utr, paymentScreenshot } = params;
+  const { loanId, memberName, memberEmail, requestedAmount, disbursedAmount, processingFee, interestRate, utr, paymentScreenshot } = params;
+  const hostUrl = "https://bbcc-grup.onrender.com";
 
   const subject = `🎉 लोन स्वीकृत व राशि हस्तांतरित - ${memberName} (₹${disbursedAmount})`;
   const screenshotHtml = paymentScreenshot
     ? `<div style="margin: 18px 0; padding: 14px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; text-align: center;">
          <p style="margin: 0 0 10px 0; font-weight: bold; font-size: 13px; color: #166534;">📸 एडमिन ट्रांसफर पेमेंट स्क्रीनशॉट प्रमाण:</p>
          <img src="${paymentScreenshot}" alt="Disbursal Proof" style="max-width: 100%; max-height: 420px; border-radius: 8px; border: 1px solid #bbf7d0; display: inline-block;" />
+       </div>`
+    : "";
+
+  const docButtonHtml = loanId
+    ? `<div style="text-align: center; margin: 20px 0 10px 0;">
+         <a href="${hostUrl}/api/loans/document?loan_id=${loanId}&type=sanction" target="_blank" style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; padding: 12px 24px; font-weight: bold; font-size: 14px; border-radius: 8px; box-shadow: 0 4px 6px rgba(37, 99, 235, 0.2);">
+           📄 आधिकारिक लोन स्वीकृति पत्र (PDF) डाउनलोड करें
+         </a>
+         <p style="font-size: 11px; color: #64748b; margin-top: 6px;">(डिजिटल स्टांप व किश्त पासबुक सहित)</p>
        </div>`
     : "";
 
@@ -790,6 +801,7 @@ export async function sendLoanDisbursalEmail(params: {
           <p style="margin: 4px 0;"><b>मासिक ब्याज:</b> ${interestRate}% प्रति माह</p>
           <p style="margin: 4px 0;"><b>ट्रांजेक्शन संदर्भ:</b> ${utr || "Direct UPI Transfer"}</p>
         </div>
+        ${docButtonHtml}
         ${screenshotHtml}
       </div>
       <div style="font-size: 11px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 12px;">
@@ -810,6 +822,7 @@ export async function sendLoanDisbursalEmail(params: {
 // Loan Repayment Notification (Pending, Approved, Rejected)
 // Broadcasts to Admin & ALL MEMBERS with attached & embedded repayment screenshot!
 export async function sendLoanRepaymentNotificationEmail(params: {
+  loanId?: string;
   type: "pending" | "approved" | "rejected";
   memberName: string;
   memberEmail?: string;
@@ -817,7 +830,8 @@ export async function sendLoanRepaymentNotificationEmail(params: {
   screenshotUrl?: string;
   rejectionReason?: string;
 }) {
-  const { type, memberName, memberEmail, amount, screenshotUrl, rejectionReason } = params;
+  const { loanId, type, memberName, memberEmail, amount, screenshotUrl, rejectionReason } = params;
+  const hostUrl = "https://bbcc-grup.onrender.com";
 
   if (type === "pending") {
     const subject = `📥 लोन अदायगी स्क्रीनशॉट - ${memberName} (₹${amount}) - [समीक्षाधीन]`;
@@ -869,8 +883,18 @@ export async function sendLoanRepaymentNotificationEmail(params: {
           <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 14px; margin: 16px 0;">
             <p style="margin: 4px 0;"><b>सदस्य:</b> ${memberName}</p>
             <p style="margin: 4px 0;"><b>चुकता राशि:</b> ₹${amount}</p>
-            <p style="margin: 4px 0; color: #15803d; font-weight: bold;">स्थिति: लोन पूर्णतः चुकता (Closed)</p>
+            <p style="margin: 4px 0; color: #15803d; font-weight: bold;">स्थिति: लोन पूर्णतः चुकता (Closed • No Dues)</p>
           </div>
+          ${
+            loanId
+              ? `<div style="text-align: center; margin: 20px 0 10px 0;">
+                   <a href="${hostUrl}/api/loans/document?loan_id=${loanId}&type=noc" target="_blank" style="display: inline-block; background: #15803d; color: #ffffff; text-decoration: none; padding: 12px 24px; font-weight: bold; font-size: 14px; border-radius: 8px; box-shadow: 0 4px 6px rgba(21, 128, 61, 0.2);">
+                     🏆 आधिकारिक लोन बेबाकी प्रमाण पत्र (NOC PDF) डाउनलोड करें
+                   </a>
+                   <p style="font-size: 11px; color: #64748b; margin-top: 6px;">(डिजिटल मुहर व पूर्ण शून्य बकाया प्रमाण पत्र)</p>
+                 </div>`
+              : ""
+          }
         </div>
         <div style="font-size: 11px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 12px;">
           DFI वित्तीय डेस्क • पारदर्शी कम्युनिटी सेवा
